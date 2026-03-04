@@ -6,7 +6,7 @@ import {
   type ModelRequirement,
 } from "./model-requirements"
 
-describe("AGENT_MODEL_REQUIREMENTS", () => {
+describe("AGENT_MODEL_REQUIREMENTS (legacy expectations)", () => {
   test("oracle has valid fallbackChain with gpt-5.2 as primary", () => {
     // given - oracle agent requirement
     const oracle = AGENT_MODEL_REQUIREMENTS["oracle"]
@@ -23,118 +23,123 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     expect(primary.variant).toBe("high")
   })
 
-  test("sisyphus has claude-opus-4-6 as primary and requiresAnyModel", () => {
+  test("sisyphus has kimi-k2.5 as primary and requiresAnyModel", () => {
     // #given - sisyphus agent requirement
     const sisyphus = AGENT_MODEL_REQUIREMENTS["sisyphus"]
 
     // #when - accessing Sisyphus requirement
-    // #then - fallbackChain has claude-opus-4-6 first, big-pickle last
+    // #then - fallbackChain has kimi-k2.5 first, big-pickle last
     expect(sisyphus).toBeDefined()
     expect(sisyphus.fallbackChain).toBeArray()
-    expect(sisyphus.fallbackChain).toHaveLength(4)
+    expect(sisyphus.fallbackChain).toHaveLength(7)
     expect(sisyphus.requiresAnyModel).toBe(true)
 
     const primary = sisyphus.fallbackChain[0]
-    expect(primary.providers).toEqual(["anthropic", "github-copilot", "opencode"])
-    expect(primary.model).toBe("claude-opus-4-6")
-    expect(primary.variant).toBe("max")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
+    expect(primary.model).toBe("kimi-k2.5")
 
-    const last = sisyphus.fallbackChain[3]
+    const last = sisyphus.fallbackChain[6]
     expect(last.providers[0]).toBe("opencode")
     expect(last.model).toBe("big-pickle")
   })
 
-  test("librarian has valid fallbackChain with gemini-3-flash as primary", () => {
+  test("sisyphus includes opencode-go entry before GLM entry", () => {
+    const sisyphus = AGENT_MODEL_REQUIREMENTS["sisyphus"]
+
+    const opencodeGoIndex = sisyphus.fallbackChain.findIndex((entry) =>
+      entry.providers.includes("opencode-go")
+    )
+    const glmIndex = sisyphus.fallbackChain.findIndex((entry) => entry.model === "glm-5")
+
+    expect(opencodeGoIndex).toBeGreaterThanOrEqual(0)
+    expect(glmIndex).toBeGreaterThanOrEqual(0)
+    expect(opencodeGoIndex).toBeLessThan(glmIndex)
+  })
+
+  test("librarian has valid fallbackChain with minimax-m2.5 as primary", () => {
     // given - librarian agent requirement
     const librarian = AGENT_MODEL_REQUIREMENTS["librarian"]
 
     // when - accessing librarian requirement
-    // then - fallbackChain exists with gemini-3-flash as first entry
+    // then - fallbackChain exists with minimax-m2.5 as first entry
     expect(librarian).toBeDefined()
     expect(librarian.fallbackChain).toBeArray()
     expect(librarian.fallbackChain.length).toBeGreaterThan(0)
 
     const primary = librarian.fallbackChain[0]
-    expect(primary.providers[0]).toBe("google")
-    expect(primary.model).toBe("gemini-3-flash")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan", "minimax", "opencode"])
+    expect(primary.model).toBe("minimax-m2.5")
   })
 
-  test("explore has valid fallbackChain with grok-code-fast-1 as primary", () => {
+  test("explore has valid fallbackChain with minimax-m2.5 as primary", () => {
     // given - explore agent requirement
     const explore = AGENT_MODEL_REQUIREMENTS["explore"]
 
     // when - accessing explore requirement
-    // then - fallbackChain: grok → minimax-free → haiku → nano
+    // then - fallbackChain: minimax-m2.5 -> kimi-k2.5 -> k2p5 -> grok-code-fast-1 -> gpt-5-nano -> haiku
     expect(explore).toBeDefined()
     expect(explore.fallbackChain).toBeArray()
-    expect(explore.fallbackChain).toHaveLength(4)
+    expect(explore.fallbackChain).toHaveLength(6)
 
     const primary = explore.fallbackChain[0]
-    expect(primary.providers).toContain("github-copilot")
-    expect(primary.model).toBe("grok-code-fast-1")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan", "minimax", "opencode"])
+    expect(primary.model).toBe("minimax-m2.5")
 
-    const secondary = explore.fallbackChain[1]
-    expect(secondary.providers).toContain("opencode")
-    expect(secondary.model).toBe("minimax-m2.5-free")
+    const grokEntry = explore.fallbackChain[3]
+    expect(grokEntry.providers).toContain("github-copilot")
+    expect(grokEntry.model).toBe("grok-code-fast-1")
 
-    const tertiary = explore.fallbackChain[2]
-    expect(tertiary.providers).toContain("anthropic")
-    expect(tertiary.model).toBe("claude-haiku-4-5")
-
-    const quaternary = explore.fallbackChain[3]
-    expect(quaternary.providers).toContain("opencode")
-    expect(quaternary.model).toBe("gpt-5-nano")
+    const haikuEntry = explore.fallbackChain[5]
+    expect(haikuEntry.model).toBe("claude-haiku-4-5")
   })
 
-  test("multimodal-looker has valid fallbackChain with kimi-k2.5-free as primary", () => {
+  test("multimodal-looker has valid fallbackChain with kimi-k2.5 as primary", () => {
     // given - multimodal-looker agent requirement
     const multimodalLooker = AGENT_MODEL_REQUIREMENTS["multimodal-looker"]
 
     // when - accessing multimodal-looker requirement
-    // then - fallbackChain exists with kimi-k2.5-free first, gpt-5-nano last
+    // then - fallbackChain exists with kimi-k2.5 first, gpt-5-nano last
     expect(multimodalLooker).toBeDefined()
     expect(multimodalLooker.fallbackChain).toBeArray()
-    expect(multimodalLooker.fallbackChain).toHaveLength(5)
+    expect(multimodalLooker.fallbackChain).toHaveLength(8)
 
     const primary = multimodalLooker.fallbackChain[0]
-    expect(primary.providers[0]).toBe("opencode")
-    expect(primary.model).toBe("kimi-k2.5-free")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
+    expect(primary.model).toBe("kimi-k2.5")
 
-    const last = multimodalLooker.fallbackChain[4]
-    expect(last.providers).toEqual(["openai", "github-copilot", "opencode"])
+    const last = multimodalLooker.fallbackChain[7]
+    expect(last.providers).toContain("opencode")
     expect(last.model).toBe("gpt-5-nano")
   })
 
-  test("prometheus has claude-opus-4-6 as primary", () => {
+  test("prometheus has kimi-k2.5 as primary", () => {
     // #given - prometheus agent requirement
     const prometheus = AGENT_MODEL_REQUIREMENTS["prometheus"]
 
     // #when - accessing Prometheus requirement
-    // #then - claude-opus-4-6 is first
+    // #then - kimi-k2.5 is first
     expect(prometheus).toBeDefined()
     expect(prometheus.fallbackChain).toBeArray()
     expect(prometheus.fallbackChain.length).toBeGreaterThan(1)
 
     const primary = prometheus.fallbackChain[0]
-    expect(primary.model).toBe("claude-opus-4-6")
-    expect(primary.providers).toEqual(["anthropic", "github-copilot", "opencode"])
-    expect(primary.variant).toBe("max")
+    expect(primary.model).toBe("kimi-k2.5")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
   })
 
-  test("metis has claude-opus-4-6 as primary", () => {
+  test("metis has kimi-k2.5 as primary", () => {
     // #given - metis agent requirement
     const metis = AGENT_MODEL_REQUIREMENTS["metis"]
 
     // #when - accessing Metis requirement
-    // #then - claude-opus-4-6 is first
+    // #then - kimi-k2.5 is first
     expect(metis).toBeDefined()
     expect(metis.fallbackChain).toBeArray()
     expect(metis.fallbackChain.length).toBeGreaterThan(1)
 
     const primary = metis.fallbackChain[0]
-    expect(primary.model).toBe("claude-opus-4-6")
-    expect(primary.providers).toEqual(["anthropic", "github-copilot", "opencode"])
-    expect(primary.variant).toBe("max")
+    expect(primary.model).toBe("kimi-k2.5")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
   })
 
   test("momus has valid fallbackChain with gpt-5.2 as primary", () => {
@@ -153,34 +158,51 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     expect(primary.providers[0]).toBe("openai")
   })
 
-  test("atlas has valid fallbackChain with kimi-k2.5-free as primary", () => {
+  test("atlas has valid fallbackChain with kimi-k2.5 as primary", () => {
     // given - atlas agent requirement
     const atlas = AGENT_MODEL_REQUIREMENTS["atlas"]
 
     // when - accessing Atlas requirement
-    // then - fallbackChain exists with kimi-k2.5-free as first entry
+    // then - fallbackChain exists with kimi-k2.5 as first entry
     expect(atlas).toBeDefined()
     expect(atlas.fallbackChain).toBeArray()
     expect(atlas.fallbackChain.length).toBeGreaterThan(0)
 
     const primary = atlas.fallbackChain[0]
-    expect(primary.model).toBe("kimi-k2.5-free")
-    expect(primary.providers[0]).toBe("opencode")
+    expect(primary.model).toBe("kimi-k2.5")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
   })
 
-  test("hephaestus supports openai, github-copilot, venice, and opencode providers", () => {
+  test("hephaestus requiresProvider includes all relevant providers", () => {
     // #given - hephaestus agent requirement
     const hephaestus = AGENT_MODEL_REQUIREMENTS["hephaestus"]
 
     // #when - accessing hephaestus requirement
-    // #then - requiresProvider includes openai, github-copilot, venice, and opencode
+    // #then - requiresProvider includes openai, opencode-go, bailian-coding-plan, minimax, kimi-for-coding, and opencode
     expect(hephaestus).toBeDefined()
-    expect(hephaestus.requiresProvider).toEqual(["openai", "github-copilot", "venice", "opencode"])
+    expect(hephaestus.requiresProvider).toEqual(["openai", "opencode-go", "bailian-coding-plan", "minimax", "kimi-for-coding", "opencode"])
     expect(hephaestus.requiresModel).toBeUndefined()
   })
 
-  test("all 10 builtin agents have valid fallbackChain arrays", () => {
-    // #given - list of 10 agent names
+  test("hephaestus has GPT as primary and non-GPT models as later fallbacks", () => {
+    const hephaestus = AGENT_MODEL_REQUIREMENTS["hephaestus"]
+    const chain = hephaestus.fallbackChain
+
+    // GPT is still primary
+    expect(chain[0]?.model.startsWith("gpt-")).toBe(true)
+
+    // Non-GPT fallbacks exist (intentional: glm-5 for opencode-go, minimax for others)
+    const hasNonGptFallback = chain.slice(1).some(entry => !entry.model.startsWith("gpt-"))
+    expect(hasNonGptFallback).toBe(true)
+
+    // glm-5 appears as opencode-go-specific fallback
+    const glmEntry = chain.find(entry => entry.model === "glm-5")
+    expect(glmEntry).toBeDefined()
+    expect(glmEntry?.providers).toEqual(["opencode-go"])
+  })
+
+  test("all 11 builtin agents have valid fallbackChain arrays", () => {
+    // #given - list of 11 agent names
     const expectedAgents = [
       "sisyphus",
       "hephaestus",
@@ -192,13 +214,14 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
       "metis",
       "momus",
       "atlas",
+      "scribe",
     ]
 
     // when - checking AGENT_MODEL_REQUIREMENTS
     const definedAgents = Object.keys(AGENT_MODEL_REQUIREMENTS)
 
     // #then - all agents present with valid fallbackChain
-    expect(definedAgents).toHaveLength(10)
+    expect(definedAgents).toHaveLength(11)
     for (const agent of expectedAgents) {
       const requirement = AGENT_MODEL_REQUIREMENTS[agent]
       expect(requirement).toBeDefined()
@@ -215,7 +238,7 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
   })
 })
 
-describe("CATEGORY_MODEL_REQUIREMENTS", () => {
+describe("CATEGORY_MODEL_REQUIREMENTS (legacy expectations)", () => {
   test("ultrabrain has valid fallbackChain with gpt-5.3-codex as primary", () => {
     // given - ultrabrain category requirement
     const ultrabrain = CATEGORY_MODEL_REQUIREMENTS["ultrabrain"]
@@ -248,114 +271,102 @@ describe("CATEGORY_MODEL_REQUIREMENTS", () => {
     expect(primary.providers[0]).toBe("openai")
   })
 
-  test("visual-engineering has valid fallbackChain with gemini-3.1-pro high as primary", () => {
+  test("visual-engineering has valid fallbackChain with glm-5 as primary", () => {
     // given - visual-engineering category requirement
     const visualEngineering = CATEGORY_MODEL_REQUIREMENTS["visual-engineering"]
 
     // when - accessing visual-engineering requirement
-    // then - fallbackChain: gemini-3.1-pro(high) → glm-5 → opus-4-6(max)
+    // then - fallbackChain: glm-5 → minimax-m2.5 → kimi-k2.5 → k2p5 → gemini-3.1-pro → gpt-5.2 → claude-opus-4-6
     expect(visualEngineering).toBeDefined()
     expect(visualEngineering.fallbackChain).toBeArray()
-    expect(visualEngineering.fallbackChain).toHaveLength(3)
+    expect(visualEngineering.fallbackChain).toHaveLength(7)
 
     const primary = visualEngineering.fallbackChain[0]
-    expect(primary.providers[0]).toBe("google")
-    expect(primary.model).toBe("gemini-3.1-pro")
-    expect(primary.variant).toBe("high")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan", "opencode", "zai-coding-plan"])
+    expect(primary.model).toBe("glm-5")
 
-    const second = visualEngineering.fallbackChain[1]
-    expect(second.providers[0]).toBe("zai-coding-plan")
-    expect(second.model).toBe("glm-5")
-
-    const third = visualEngineering.fallbackChain[2]
-    expect(third.model).toBe("claude-opus-4-6")
-    expect(third.variant).toBe("max")
-
+    const last = visualEngineering.fallbackChain[6]
+    expect(last.model).toBe("claude-opus-4-6")
+    expect(last.variant).toBe("max")
   })
 
-  test("quick has valid fallbackChain with claude-haiku-4-5 as primary", () => {
+  test("quick has valid fallbackChain with minimax-m2.5 as primary", () => {
     // given - quick category requirement
     const quick = CATEGORY_MODEL_REQUIREMENTS["quick"]
 
     // when - accessing quick requirement
-    // then - fallbackChain exists with claude-haiku-4-5 as first entry
+    // then - fallbackChain exists with minimax-m2.5 as first entry
     expect(quick).toBeDefined()
     expect(quick.fallbackChain).toBeArray()
     expect(quick.fallbackChain.length).toBeGreaterThan(0)
 
     const primary = quick.fallbackChain[0]
-    expect(primary.model).toBe("claude-haiku-4-5")
-    expect(primary.providers[0]).toBe("anthropic")
+    expect(primary.model).toBe("minimax-m2.5")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan", "minimax", "opencode"])
   })
 
-  test("unspecified-low has valid fallbackChain with claude-sonnet-4-6 as primary", () => {
+  test("unspecified-low has valid fallbackChain with kimi-k2.5 as primary", () => {
     // given - unspecified-low category requirement
     const unspecifiedLow = CATEGORY_MODEL_REQUIREMENTS["unspecified-low"]
 
     // when - accessing unspecified-low requirement
-    // then - fallbackChain exists with claude-sonnet-4-6 as first entry
+    // then - fallbackChain exists with kimi-k2.5 as first entry
     expect(unspecifiedLow).toBeDefined()
     expect(unspecifiedLow.fallbackChain).toBeArray()
     expect(unspecifiedLow.fallbackChain.length).toBeGreaterThan(0)
 
     const primary = unspecifiedLow.fallbackChain[0]
-    expect(primary.model).toBe("claude-sonnet-4-6")
-    expect(primary.providers[0]).toBe("anthropic")
+    expect(primary.model).toBe("kimi-k2.5")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
   })
 
-  test("unspecified-high has claude-opus-4-6 as primary", () => {
+  test("unspecified-high has kimi-k2.5 as primary", () => {
     // #given - unspecified-high category requirement
     const unspecifiedHigh = CATEGORY_MODEL_REQUIREMENTS["unspecified-high"]
 
     // #when - accessing unspecified-high requirement
-    // #then - claude-opus-4-6 is first
+    // #then - kimi-k2.5 is first, no variant
     expect(unspecifiedHigh).toBeDefined()
     expect(unspecifiedHigh.fallbackChain).toBeArray()
     expect(unspecifiedHigh.fallbackChain.length).toBeGreaterThan(1)
 
     const primary = unspecifiedHigh.fallbackChain[0]
-    expect(primary.model).toBe("claude-opus-4-6")
-    expect(primary.variant).toBe("max")
-    expect(primary.providers).toEqual(["anthropic", "github-copilot", "opencode"])
+    expect(primary.model).toBe("kimi-k2.5")
+    expect(primary.variant).toBeUndefined()
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
   })
 
-  test("artistry has valid fallbackChain with gemini-3.1-pro as primary", () => {
+  test("artistry has valid fallbackChain with kimi-k2.5 as primary", () => {
     // given - artistry category requirement
     const artistry = CATEGORY_MODEL_REQUIREMENTS["artistry"]
 
     // when - accessing artistry requirement
-    // then - fallbackChain exists with gemini-3.1-pro as first entry
+    // then - fallbackChain exists with kimi-k2.5 as first entry
     expect(artistry).toBeDefined()
     expect(artistry.fallbackChain).toBeArray()
     expect(artistry.fallbackChain.length).toBeGreaterThan(0)
 
     const primary = artistry.fallbackChain[0]
-    expect(primary.model).toBe("gemini-3.1-pro")
-    expect(primary.variant).toBe("high")
-    expect(primary.providers[0]).toBe("google")
+    expect(primary.model).toBe("kimi-k2.5")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
   })
 
-  test("writing has valid fallbackChain with kimi-k2.5-free as primary", () => {
+  test("writing has valid fallbackChain with kimi-k2.5 as primary", () => {
     // given - writing category requirement
     const writing = CATEGORY_MODEL_REQUIREMENTS["writing"]
 
     // when - accessing writing requirement
-    // then - fallbackChain: kimi-k2.5-free -> gemini-3-flash -> claude-sonnet-4-6
+    // then - fallbackChain: kimi-k2.5 -> k2p5 -> minimax-m2.5 -> glm-5 -> gpt-5.2 -> gemini-3-flash -> claude-sonnet-4-6
     expect(writing).toBeDefined()
     expect(writing.fallbackChain).toBeArray()
-    expect(writing.fallbackChain).toHaveLength(3)
+    expect(writing.fallbackChain).toHaveLength(7)
 
     const primary = writing.fallbackChain[0]
-    expect(primary.model).toBe("kimi-k2.5-free")
-    expect(primary.providers[0]).toBe("opencode")
+    expect(primary.providers).toEqual(["opencode-go", "bailian-coding-plan"])
+    expect(primary.model).toBe("kimi-k2.5")
 
-    const second = writing.fallbackChain[1]
-    expect(second.model).toBe("gemini-3-flash")
-    expect(second.providers[0]).toBe("google")
-
-    const third = writing.fallbackChain[2]
-    expect(third.model).toBe("claude-sonnet-4-6")
-    expect(third.providers[0]).toBe("anthropic")
+    const last = writing.fallbackChain[6]
+    expect(last.model).toBe("claude-sonnet-4-6")
   })
 
   test("all 8 categories have valid fallbackChain arrays", () => {
@@ -493,12 +504,12 @@ describe("requiresModel field in categories", () => {
     expect(deep.requiresModel).toBe("gpt-5.3-codex")
   })
 
-  test("artistry category has requiresModel set to gemini-3.1-pro", () => {
+  test("artistry category has no requiresModel constraint", () => {
     // given
     const artistry = CATEGORY_MODEL_REQUIREMENTS["artistry"]
 
     // when / #then
-    expect(artistry.requiresModel).toBe("gemini-3.1-pro")
+    expect(artistry.requiresModel).toBeUndefined()
   })
 })
 
