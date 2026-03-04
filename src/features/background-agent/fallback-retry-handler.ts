@@ -20,6 +20,7 @@ export function tryFallbackRetry(args: {
   idleDeferralTimers: Map<string, ReturnType<typeof setTimeout>>
   queuesByKey: Map<string, QueueItem[]>
   processKey: (key: string) => void
+  connectedProviders?: string[] | null
 }): boolean {
   const { task, errorInfo, source, concurrencyManager, client, idleDeferralTimers, queuesByKey, processKey } = args
   const fallbackChain = task.fallbackChain
@@ -32,9 +33,10 @@ export function tryFallbackRetry(args: {
   if (!canRetry) return false
 
   const attemptCount = task.attemptCount ?? 0
-  const providerModelsCache = readProviderModelsCache()
-  const connectedProviders = providerModelsCache?.connected ?? readConnectedProvidersCache()
-  const connectedSet = connectedProviders ? new Set(connectedProviders.map(p => p.toLowerCase())) : null
+  const resolvedProviders = args.connectedProviders !== undefined
+    ? args.connectedProviders
+    : (readProviderModelsCache()?.connected ?? readConnectedProvidersCache())
+  const connectedSet = resolvedProviders ? new Set(resolvedProviders.map(p => p.toLowerCase())) : null
 
   const isReachable = (entry: FallbackEntry): boolean => {
     if (!connectedSet) return true

@@ -22,6 +22,9 @@ export function pruneStaleTasksAndNotifications(args: {
   const now = Date.now()
 
   for (const [taskId, task] of tasks.entries()) {
+    // Skip tasks already in terminal state — they have their own cleanup timers
+    if (task.status !== "running" && task.status !== "pending") continue
+
     const timestamp = task.status === "pending"
       ? task.queuedAt?.getTime()
       : task.startedAt?.getTime()
