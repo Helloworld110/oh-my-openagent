@@ -362,7 +362,7 @@ export class BackgroundManager {
           const tools = {
             task: false,
             call_omo_agent: true,
-            question: true,
+            question: false,
             ...getAgentToolRestrictions(input.agent),
           }
           setSessionTools(sessionID, tools)
@@ -637,7 +637,7 @@ export class BackgroundManager {
           const tools = {
             task: false,
             call_omo_agent: true,
-            question: true,
+            question: false,
             ...getAgentToolRestrictions(existingTask.agent),
           }
           setSessionTools(existingTask.sessionID!, tools)

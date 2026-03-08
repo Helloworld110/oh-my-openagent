@@ -141,7 +141,7 @@ export async function startTask(
       tools: {
         task: false,
         call_omo_agent: true,
-        question: true,
+        question: false,
         ...getAgentToolRestrictions(input.agent),
       },
       parts: [createInternalAgentTextPart(input.prompt)],
@@ -225,7 +225,7 @@ export async function resumeTask(
       tools: {
         task: false,
         call_omo_agent: true,
-        question: true,
+        question: false,
         ...getAgentToolRestrictions(task.agent),
       },
       parts: [createInternalAgentTextPart(input.prompt)],
