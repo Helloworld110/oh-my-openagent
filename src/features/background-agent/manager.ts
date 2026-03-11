@@ -114,6 +114,7 @@ export class BackgroundManager {
   private notificationQueueByParent: Map<string, Promise<void>> = new Map()
   private enableParentSessionNotifications: boolean
   readonly taskHistory = new TaskHistory()
+  private connectedProvidersOverride?: string[] | null
 
   constructor(
     ctx: PluginInput,
@@ -811,15 +812,13 @@ export class BackgroundManager {
       }
 
       this.cleanupPendingByParent(task)
-      this.tasks.delete(task.id)
-      this.clearNotificationsForTask(task.id)
-      const toastManager = getTaskToastManager()
-      if (toastManager) {
-        toastManager.removeTask(task.id)
-      }
-      if (task.sessionID) {
-        subagentSessions.delete(task.sessionID)
-      }
+
+      this.markForNotification(task)
+      this.enqueueNotificationForParent(task.parentSessionID, () => this.notifyParentSession(task)).catch(err => {
+        log("[background-agent] Failed to notify on session.error:", err)
+      })
+
+      this.scheduleDelayedCleanup(task)
     }
 
     if (event.type === "session.deleted") {
@@ -841,6 +840,12 @@ export class BackgroundManager {
       if (tasksToCancel.size === 0) return
 
       for (const task of tasksToCancel.values()) {
+        const idleTimer = this.idleDeferralTimers.get(task.id)
+        if (idleTimer) {
+          clearTimeout(idleTimer)
+          this.idleDeferralTimers.delete(task.id)
+        }
+
         if (task.status === "running" || task.status === "pending") {
           void this.cancelTask(task.id, {
             source: "session.deleted",
@@ -851,28 +856,9 @@ export class BackgroundManager {
           })
         }
 
-        const existingTimer = this.completionTimers.get(task.id)
-        if (existingTimer) {
-          clearTimeout(existingTimer)
-          this.completionTimers.delete(task.id)
-        }
-
-        const idleTimer = this.idleDeferralTimers.get(task.id)
-        if (idleTimer) {
-          clearTimeout(idleTimer)
-          this.idleDeferralTimers.delete(task.id)
-        }
-
-        this.cleanupPendingByParent(task)
-        this.tasks.delete(task.id)
-        this.clearNotificationsForTask(task.id)
-        const toastManager = getTaskToastManager()
-        if (toastManager) {
-          toastManager.removeTask(task.id)
-        }
-        if (task.sessionID) {
-          subagentSessions.delete(task.sessionID)
-        }
+        // Schedule delayed cleanup instead of immediate delete
+        // This preserves a query window for users to retrieve results
+        this.scheduleDelayedCleanup(task)
       }
 
       for (const task of tasksToCancel.values()) {
@@ -913,6 +899,7 @@ export class BackgroundManager {
       idleDeferralTimers: this.idleDeferralTimers,
       queuesByKey: this.queuesByKey,
       processKey: (key: string) => this.processKey(key),
+      connectedProviders: this.connectedProvidersOverride,
     })
     if (result && previousSessionID) {
       subagentSessions.delete(previousSessionID)
@@ -1046,6 +1033,36 @@ export class BackgroundManager {
     }
   }
 
+  /**
+   * Schedule delayed deletion of a terminal-state task.
+   * Preserves a query window (TASK_CLEANUP_DELAY_MS) for users to retrieve results.
+   * Guards against duplicate scheduling.
+   */
+  private scheduleDelayedCleanup(task: BackgroundTask): void {
+    const taskId = task.id
+    // Guard: don't schedule if a timer already exists
+    if (this.completionTimers.has(taskId)) return
+
+    const timer = setTimeout(() => {
+      this.completionTimers.delete(taskId)
+      if (this.tasks.has(taskId)) {
+        this.clearNotificationsForTask(taskId)
+        const toastManager = getTaskToastManager()
+        if (toastManager) {
+          toastManager.removeTask(taskId)
+        }
+        const t = this.tasks.get(taskId)
+        if (t?.sessionID) {
+          subagentSessions.delete(t.sessionID)
+          SessionCategoryRegistry.remove(t.sessionID)
+        }
+        this.tasks.delete(taskId)
+        log("[background-agent] Delayed cleanup removed task from memory:", taskId)
+      }
+    }, TASK_CLEANUP_DELAY_MS)
+    this.completionTimers.set(taskId, timer)
+  }
+
   async cancelTask(
     taskId: string,
     options?: { source?: string; reason?: string; abortSession?: boolean; skipNotification?: boolean }
@@ -1113,6 +1130,7 @@ export class BackgroundManager {
     removeTaskToastTracking(task.id)
 
     if (options?.skipNotification) {
+      this.scheduleDelayedCleanup(task)
       log(`[background-agent] Task cancelled via ${source} (notification skipped):`, task.id)
       return true
     }
@@ -1266,7 +1284,15 @@ export class BackgroundManager {
         this.pendingByParent.delete(task.parentSessionID)
       }
     } else {
-      allComplete = true
+      // Fallback: pendingByParent entry missing — scan tasks to prevent false allComplete
+      let hasActiveTasksForParent = false
+      for (const t of this.tasks.values()) {
+        if (t.parentSessionID === task.parentSessionID && t.id !== task.id && (t.status === "running" || t.status === "pending")) {
+          hasActiveTasksForParent = true
+          break
+        }
+      }
+      allComplete = !hasActiveTasksForParent
     }
 
     const completedTasks = allComplete
@@ -1274,7 +1300,7 @@ export class BackgroundManager {
         .filter(t => t.parentSessionID === task.parentSessionID && t.status !== "running" && t.status !== "pending")
       : []
 
-    const statusText = task.status === "completed" ? "COMPLETED" : task.status === "interrupt" ? "INTERRUPTED" : "CANCELLED"
+    const statusText = task.status === "completed" ? "COMPLETED" : task.status === "interrupt" ? "INTERRUPTED" : task.status === "error" ? "FAILED WITH ERROR" : "CANCELLED"
     const errorInfo = task.error ? `\n**Error:** ${task.error}` : ""
 
     let notification: string
@@ -1397,21 +1423,7 @@ Use \`background_output(task_id="${task.id}")\` to retrieve this result when rea
 
     if (allComplete) {
       for (const completedTask of completedTasks) {
-        const taskId = completedTask.id
-        const existingTimer = this.completionTimers.get(taskId)
-        if (existingTimer) {
-          clearTimeout(existingTimer)
-          this.completionTimers.delete(taskId)
-        }
-        const timer = setTimeout(() => {
-          this.completionTimers.delete(taskId)
-          if (this.tasks.has(taskId)) {
-            this.clearNotificationsForTask(taskId)
-            this.tasks.delete(taskId)
-            log("[background-agent] Removed completed task from memory:", taskId)
-          }
-        }, TASK_CLEANUP_DELAY_MS)
-        this.completionTimers.set(taskId, timer)
+        this.scheduleDelayedCleanup(completedTask)
       }
     }
   }
@@ -1462,16 +1474,20 @@ Use \`background_output(task_id="${task.id}")\` to retrieve this result when rea
             }
           }
         }
-        this.clearNotificationsForTask(taskId)
-        const toastManager = getTaskToastManager()
-        if (toastManager) {
-          toastManager.removeTask(taskId)
+        this.taskHistory.record(task.parentSessionID, { id: task.id, sessionID: task.sessionID, agent: task.agent, description: task.description, status: "error", category: task.category, startedAt: task.startedAt, completedAt: task.completedAt })
+
+        const idleTimer = this.idleDeferralTimers.get(task.id)
+        if (idleTimer) {
+          clearTimeout(idleTimer)
+          this.idleDeferralTimers.delete(task.id)
         }
-        this.tasks.delete(taskId)
-        if (task.sessionID) {
-          subagentSessions.delete(task.sessionID)
-          SessionCategoryRegistry.remove(task.sessionID)
-        }
+
+        this.markForNotification(task)
+        this.enqueueNotificationForParent(task.parentSessionID, () => this.notifyParentSession(task)).catch(err => {
+          log("[background-agent] Failed to notify on prune:", err)
+        })
+
+        this.scheduleDelayedCleanup(task)
       },
     })
   }

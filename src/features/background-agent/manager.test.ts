@@ -7,6 +7,7 @@ import { MIN_IDLE_TIME_MS } from "./constants"
 import { BackgroundManager } from "./manager"
 import { ConcurrencyManager } from "./concurrency"
 import { initTaskToastManager, _resetTaskToastManagerForTesting } from "../task-toast-manager/manager"
+import { pruneStaleTasksAndNotifications } from "./task-poller"
 
 
 const TASK_TTL_MS = 30 * 60 * 1000
@@ -2594,10 +2595,10 @@ describe("BackgroundManager.checkAndInterruptStaleTasks", () => {
       prompt: "Test",
       agent: "test-agent",
       status: "running",
-      startedAt: new Date(Date.now() - 300_000),
+      startedAt: new Date(Date.now() - 700_000),
       progress: {
         toolCalls: 1,
-        lastUpdate: new Date(Date.now() - 200_000),
+        lastUpdate: new Date(Date.now() - 650_000),
       },
     }
 
@@ -3031,14 +3032,18 @@ describe("BackgroundManager.handleEvent - session.deleted cascade", () => {
       properties: { info: { id: parentSessionID } },
     })
 
-    // then
-    expect(taskMap.has(childTask.id)).toBe(false)
-    expect(taskMap.has(siblingTask.id)).toBe(false)
-    expect(taskMap.has(grandchildTask.id)).toBe(false)
+    // then — tasks remain in map with delayed cleanup timers (not immediately deleted)
+    expect(taskMap.has(childTask.id)).toBe(true)
+    expect(taskMap.has(siblingTask.id)).toBe(true)
+    expect(taskMap.has(grandchildTask.id)).toBe(true)
     expect(taskMap.has(unrelatedTask.id)).toBe(true)
     expect(childTask.status).toBe("cancelled")
     expect(siblingTask.status).toBe("cancelled")
     expect(grandchildTask.status).toBe("cancelled")
+    const completionTimers = getCompletionTimers(manager)
+    expect(completionTimers.has(childTask.id)).toBe(true)
+    expect(completionTimers.has(siblingTask.id)).toBe(true)
+    expect(completionTimers.has(grandchildTask.id)).toBe(true)
     expect(pendingByParent.get(parentSessionID)).toBeUndefined()
     expect(pendingByParent.get("session-child")).toBeUndefined()
 
@@ -3074,9 +3079,11 @@ describe("BackgroundManager.handleEvent - session.deleted cascade", () => {
       properties: { info: { id: parentSessionID } },
     })
 
-    //#then
-    expect(removeTaskCalls).toContain(childTask.id)
-    expect(removeTaskCalls).toContain(grandchildTask.id)
+    //#then — toast removal now happens in delayed cleanup timer, not immediately
+    // Tasks have completion timers scheduled for delayed cleanup
+    const completionTimers = getCompletionTimers(manager)
+    expect(completionTimers.has(childTask.id)).toBe(true)
+    expect(completionTimers.has(grandchildTask.id)).toBe(true)
 
     manager.shutdown()
     resetToastManager()
@@ -3113,6 +3120,10 @@ describe("BackgroundManager.handleEvent - session.error", () => {
 
   const stubProcessKey = (manager: BackgroundManager) => {
     ;(manager as unknown as { processKey: (key: string) => Promise<void> }).processKey = async () => {}
+  }
+
+  const disableProviderReachabilityCheck = (manager: BackgroundManager) => {
+    ;(manager as unknown as { connectedProvidersOverride: null }).connectedProvidersOverride = null
   }
 
   const createRetryTask = (manager: BackgroundManager, input: {
@@ -3177,15 +3188,16 @@ describe("BackgroundManager.handleEvent - session.error", () => {
     expect(task.error).toBe("Model not found: kimi-for-coding/k2p5.")
     expect(task.completedAt).toBeInstanceOf(Date)
     expect(concurrencyManager.getCount(concurrencyKey)).toBe(0)
-    expect(getTaskMap(manager).has(task.id)).toBe(false)
+    expect(getTaskMap(manager).has(task.id)).toBe(true)
+    expect(getCompletionTimers(manager).has(task.id)).toBe(true)
     expect(getPendingByParent(manager).get(task.parentSessionID)).toBeUndefined()
 
     manager.shutdown()
   })
 
-  test("removes errored task from toast manager", () => {
+  test("schedules delayed cleanup for errored task instead of immediate toast removal", () => {
     //#given
-    const { removeTaskCalls, resetToastManager } = createToastRemoveTaskTracker()
+    const { resetToastManager } = createToastRemoveTaskTracker()
     const manager = createBackgroundManager()
     const sessionID = "ses_error_toast"
     const task = createMockTask({
@@ -3205,8 +3217,10 @@ describe("BackgroundManager.handleEvent - session.error", () => {
       },
     })
 
-    //#then
-    expect(removeTaskCalls).toContain(task.id)
+    //#then — toast removal now happens in delayed cleanup, not immediately
+    expect(task.status).toBe("error")
+    expect(getTaskMap(manager).has(task.id)).toBe(true)
+    expect(getCompletionTimers(manager).has(task.id)).toBe(true)
 
     manager.shutdown()
     resetToastManager()
@@ -3274,6 +3288,7 @@ describe("BackgroundManager.handleEvent - session.error", () => {
     await concurrencyManager.acquire(concurrencyKey)
 
     stubProcessKey(manager)
+    disableProviderReachabilityCheck(manager)
 
     const sessionID = "ses_error_retry"
     const task = createRetryTask(manager, {
@@ -3320,6 +3335,7 @@ describe("BackgroundManager.handleEvent - session.error", () => {
     //#given
     const manager = createBackgroundManager()
     stubProcessKey(manager)
+    disableProviderReachabilityCheck(manager)
 
     const sessionID = "ses_status_retry"
     const task = createRetryTask(manager, {
@@ -3356,6 +3372,7 @@ describe("BackgroundManager.handleEvent - session.error", () => {
     //#given
     const manager = createBackgroundManager()
     stubProcessKey(manager)
+    disableProviderReachabilityCheck(manager)
 
     const sessionID = "ses_message_updated_retry"
     const task = createRetryTask(manager, {
@@ -3489,9 +3506,9 @@ describe("BackgroundManager.pruneStaleTasksAndNotifications - removes pruned tas
     manager.shutdown()
   })
 
-  test("removes stale task from toast manager", () => {
+  test("schedules delayed cleanup for stale task instead of immediate toast removal", () => {
     //#given
-    const { removeTaskCalls, resetToastManager } = createToastRemoveTaskTracker()
+    const { resetToastManager } = createToastRemoveTaskTracker()
     const manager = createBackgroundManager()
     const staleTask = createMockTask({
       id: "task-stale-toast",
@@ -3505,8 +3522,10 @@ describe("BackgroundManager.pruneStaleTasksAndNotifications - removes pruned tas
     //#when
     pruneStaleTasksAndNotificationsForTest(manager)
 
-    //#then
-    expect(removeTaskCalls).toContain(staleTask.id)
+    //#then — task gets delayed cleanup timer instead of immediate toast removal
+    expect(staleTask.status).toBe("error")
+    expect(getTaskMap(manager).has(staleTask.id)).toBe(true)
+    expect(getCompletionTimers(manager).has(staleTask.id)).toBe(true)
 
     manager.shutdown()
     resetToastManager()
@@ -3614,8 +3633,8 @@ describe("BackgroundManager.completionTimers - Memory Leak Fix", () => {
     expect(completionTimers.size).toBe(0)
   })
 
-  test("should cancel timer when task is deleted via session.deleted", () => {
-    // given
+  test("should preserve existing timer when task is cleaned up via session.deleted", () => {
+    // given — a completed task already has a completion timer
     const manager = createBackgroundManager()
     const task: BackgroundTask = {
       id: "task-timer-4",
@@ -3634,7 +3653,7 @@ describe("BackgroundManager.completionTimers - Memory Leak Fix", () => {
     const completionTimers = getCompletionTimers(manager)
     expect(completionTimers.size).toBe(1)
 
-    // when
+    // when — session.deleted fires
     manager.handleEvent({
       type: "session.deleted",
       properties: {
@@ -3642,8 +3661,9 @@ describe("BackgroundManager.completionTimers - Memory Leak Fix", () => {
       },
     })
 
-    // then
-    expect(completionTimers.has(task.id)).toBe(false)
+    // then — timer is preserved (scheduleDelayedCleanup guards against duplicate)
+    expect(completionTimers.has(task.id)).toBe(true)
+    expect(getTaskMap(manager).has(task.id)).toBe(true)
 
     manager.shutdown()
   })
@@ -4218,6 +4238,82 @@ describe("BackgroundManager - tool permission spread order", () => {
     expect(capturedTools?.task).toBe(false)
     expect(capturedTools?.write).toBe(false)
     expect(capturedTools?.edit).toBe(false)
+
+    manager.shutdown()
+  })
+})
+
+describe("BackgroundManager.cancelTask - skipNotification cleanup", () => {
+  test("should schedule delayed cleanup when cancelling with skipNotification", async () => {
+    //#given
+    const manager = createBackgroundManager()
+    stubNotifyParentSession(manager)
+    const task = createMockTask({
+      id: "task-cancel-skip-cleanup",
+      sessionID: "session-cancel-skip-cleanup",
+      parentSessionID: "parent-cancel-skip-cleanup",
+      status: "running",
+    })
+    getTaskMap(manager).set(task.id, task)
+
+    //#when
+    const cancelled = await manager.cancelTask(task.id, {
+      source: "test",
+      skipNotification: true,
+    })
+
+    //#then
+    expect(cancelled).toBe(true)
+    expect(task.status).toBe("cancelled")
+    expect(getTaskMap(manager).has(task.id)).toBe(true)
+    expect(getCompletionTimers(manager).has(task.id)).toBe(true)
+
+    manager.shutdown()
+  })
+})
+
+describe("BackgroundManager.notifyParentSession - error status text", () => {
+  test("should label errored task as FAILED WITH ERROR, not CANCELLED", async () => {
+    //#given
+    let capturedBody: Record<string, unknown> | undefined
+    const client = {
+      session: {
+        prompt: async () => ({}),
+        promptAsync: async (args: { body: Record<string, unknown> }) => {
+          capturedBody = args.body
+          return {}
+        },
+        abort: async () => ({}),
+        messages: async () => ({ data: [] }),
+      },
+    }
+    const manager = new BackgroundManager({ client, directory: tmpdir() } as unknown as PluginInput)
+    const task: BackgroundTask = {
+      id: "task-error-status-text",
+      sessionID: "session-error-status-text",
+      parentSessionID: "parent-session",
+      parentMessageID: "msg-1",
+      description: "errored task",
+      prompt: "test",
+      agent: "explore",
+      status: "error",
+      error: "Something went wrong",
+      startedAt: new Date(),
+      completedAt: new Date(),
+    }
+    getTaskMap(manager).set(task.id, task)
+    getPendingByParent(manager).set(task.parentSessionID, new Set([task.id, "still-running"]))
+
+    //#when
+    await (manager as unknown as { notifyParentSession: (task: BackgroundTask) => Promise<void> })
+      .notifyParentSession(task)
+
+    //#then
+    expect(capturedBody).toBeDefined()
+    const parts = capturedBody?.parts as Array<{ text?: string }> | undefined
+    const notificationText = parts?.[0]?.text ?? ""
+    expect(notificationText).toContain("FAILED WITH ERROR")
+    expect(notificationText).not.toContain("CANCELLED")
 
     manager.shutdown()
   })
