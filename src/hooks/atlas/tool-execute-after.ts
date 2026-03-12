@@ -9,7 +9,28 @@ import { isSisyphusPath } from "./sisyphus-path"
 import { extractSessionIdFromOutput } from "./subagent-session-id"
 import { buildCompletionGate, buildOrchestratorReminder, buildStandaloneVerificationReminder } from "./verification-reminders"
 import { isWriteOrEditToolName } from "./write-edit-tool-policy"
+import { isPlanPath, transformPlanCommitFields } from "./plan-commit-transform"
 import type { ToolExecuteAfterInput, ToolExecuteAfterOutput } from "./types"
+
+/**
+ * Extract file path from metadata using multiple possible key names.
+ * Tries: filepath, filePath, path, file (in that order)
+ */
+function extractFilePath(metadata: unknown): string | undefined {
+  if (!metadata || typeof metadata !== "object") {
+    return undefined
+  }
+
+  const objectMeta = metadata as Record<string, unknown>
+  const candidates = [objectMeta.filepath, objectMeta.filePath, objectMeta.path, objectMeta.file]
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.length > 0) {
+      return candidate
+    }
+  }
+
+  return undefined
+}
 
 export function createToolExecuteAfterHandler(input: {
   ctx: PluginInput
@@ -18,7 +39,6 @@ export function createToolExecuteAfterHandler(input: {
   }): (toolInput: ToolExecuteAfterInput, toolOutput: ToolExecuteAfterOutput) => Promise<void> {
   const { ctx, pendingFilePaths, autoCommit } = input
   return async (toolInput, toolOutput): Promise<void> => {
-    // Guard against undefined output (e.g., from /review command - see issue #1035)
     if (!toolOutput) {
       return
     }
@@ -28,9 +48,12 @@ export function createToolExecuteAfterHandler(input: {
     }
 
     if (isWriteOrEditToolName(toolInput.tool)) {
-      let filePath = toolInput.callID ? pendingFilePaths.get(toolInput.callID) : undefined
-      if (toolInput.callID) {
-        pendingFilePaths.delete(toolInput.callID)
+      const mapKey = toolInput.sessionID && toolInput.callID
+        ? `${toolInput.sessionID}:${toolInput.callID}`
+        : toolInput.callID
+      let filePath = mapKey ? pendingFilePaths.get(mapKey) : undefined
+      if (mapKey) {
+        pendingFilePaths.delete(mapKey)
       }
       if (!filePath) {
         filePath = toolOutput.metadata?.filePath as string | undefined
@@ -42,6 +65,32 @@ export function createToolExecuteAfterHandler(input: {
           tool: toolInput.tool,
           filePath,
         })
+      }
+      return
+    }
+
+    if (toolInput.tool === "read" || toolInput.tool === "Read") {
+      // Always cleanup pendingFilePaths to prevent memory leak
+      const mapKey = toolInput.sessionID && toolInput.callID
+        ? `${toolInput.sessionID}:${toolInput.callID}`
+        : toolInput.callID
+      let filePath = mapKey ? pendingFilePaths.get(mapKey) : undefined
+      if (mapKey) {
+        pendingFilePaths.delete(mapKey)
+      }
+      if (!filePath) {
+        filePath = extractFilePath(toolOutput.metadata)
+      }
+      // Transform plan files only when autoCommit is disabled
+      if (!autoCommit && filePath && isPlanPath(filePath)) {
+        const output = toolOutput.output
+        if (output && typeof output === "string") {
+          toolOutput.output = transformPlanCommitFields(output)
+          log(`[${HOOK_NAME}] Transformed plan Commit fields for read`, {
+            sessionID: toolInput.sessionID,
+            filePath,
+          })
+        }
       }
       return
     }
