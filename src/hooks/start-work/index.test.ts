@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeEach, afterEach, spyOn } from "bun:test"
+import { describe, expect, test, beforeEach, afterEach, spyOn, mock } from "bun:test"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir, homedir } from "node:os"
@@ -12,7 +12,6 @@ import {
 import type { BoulderState } from "../../features/boulder-state"
 import * as sessionState from "../../features/claude-code-session-state"
 import * as worktreeDetector from "./worktree-detector"
-import * as worktreeDetector from "./worktree-detector"
 
 describe("start-work hook", () => {
   let testDir: string
@@ -21,8 +20,12 @@ describe("start-work hook", () => {
   function createMockPluginInput() {
     return {
       directory: testDir,
-      client: {},
-    } as Parameters<typeof createStartWorkHook>[0]
+      client: {
+        tui: {
+          showToast: mock(() => Promise.resolve()),
+        },
+      },
+    } as unknown as Parameters<typeof createStartWorkHook>[0]
   }
 
   beforeEach(() => {
@@ -529,32 +532,228 @@ describe("start-work hook", () => {
       expect(state?.session_ids).toContain("session-456")
     })
 
-    test("should show existing worktree on resume when no --worktree flag", async () => {
-      // given - existing boulder already has worktree_path, no flag given
-      const planPath = join(testDir, "plan.md")
-      writeFileSync(planPath, "# Plan\n- [ ] Task 1")
-      const existingState: BoulderState = {
-        active_plan: planPath,
-        started_at: "2026-01-01T00:00:00Z",
-        session_ids: ["old-session"],
-        plan_name: "plan",
-        worktree_path: "/existing/wt",
-      }
-      writeBoulderState(testDir, existingState)
+     test("should show existing worktree on resume when no --worktree flag", async () => {
+       // given - existing boulder already has worktree_path, no flag given
+       const planPath = join(testDir, "plan.md")
+       writeFileSync(planPath, "# Plan\n- [ ] Task 1")
+       const existingState: BoulderState = {
+         active_plan: planPath,
+         started_at: "2026-01-01T00:00:00Z",
+         session_ids: ["old-session"],
+         plan_name: "plan",
+         worktree_path: "/existing/wt",
+       }
+       writeBoulderState(testDir, existingState)
 
-      const hook = createStartWorkHook(createMockPluginInput())
-      const output = {
-        parts: [{ type: "text", text: "<session-context></session-context>" }],
-      }
+       const hook = createStartWorkHook(createMockPluginInput())
+       const output = {
+         parts: [{ type: "text", text: "<session-context></session-context>" }],
+       }
 
-      // when
-      await hook["chat.message"]({ sessionID: "session-789" }, output)
+       // when
+       await hook["chat.message"]({ sessionID: "session-789" }, output)
 
-      // then - shows strong worktree active instructions
-      expect(output.parts[0].text).toContain("Worktree Active")
-      expect(output.parts[0].text).toContain("/existing/wt")
-      expect(output.parts[0].text).toContain("subagent")
-      expect(output.parts[0].text).not.toContain("Worktree Setup Required")
+       // then - shows strong worktree active instructions
+       expect(output.parts[0].text).toContain("Worktree Active")
+       expect(output.parts[0].text).toContain("/existing/wt")
+       expect(output.parts[0].text).toContain("subagent")
+       expect(output.parts[0].text).not.toContain("Worktree Setup Required")
+     })
+
+     test("should enable worktree by default when worktreeEnabled option is undefined (regression)", async () => {
+       // given - single plan, no worktreeEnabled option (undefined = default enabled), valid worktree flag
+       const plansDir = join(testDir, ".sisyphus", "plans")
+       mkdirSync(plansDir, { recursive: true })
+       writeFileSync(join(plansDir, "my-plan.md"), "# Plan\n- [ ] Task 1")
+       detectSpy.mockReturnValue("/valid/wt")
+
+       const hook = createStartWorkHook(createMockPluginInput())
+       const output = {
+         parts: [{ type: "text", text: "<session-context>\n<user-request>--worktree /valid/wt</user-request>\n</session-context>" }],
+       }
+
+       // when
+       await hook["chat.message"]({ sessionID: "session-123" }, output)
+
+       // then - worktree is enabled by default, so Worktree Active block is injected
+       expect(output.parts[0].text).toContain("Auto-Selected Plan")
+       expect(output.parts[0].text).toContain("Worktree Active")
+       expect(output.parts[0].text).toContain("/valid/wt")
+       const state = readBoulderState(testDir)
+       expect(state?.worktree_path).toBe("/valid/wt")
+     })
+   })
+
+   describe("worktree disabled by config", () => {
+     let detectSpy: ReturnType<typeof spyOn>
+
+     beforeEach(() => {
+       detectSpy = spyOn(worktreeDetector, "detectWorktreePath").mockReturnValue(null)
+     })
+
+     afterEach(() => {
+       detectSpy.mockRestore()
+     })
+
+     test("should NOT inject worktree content when worktreeEnabled is false and single plan auto-selected", async () => {
+       // given - single incomplete plan, worktreeEnabled: false
+       const plansDir = join(testDir, ".sisyphus", "plans")
+       mkdirSync(plansDir, { recursive: true })
+       writeFileSync(join(plansDir, "my-plan.md"), "# Plan\n- [ ] Task 1")
+
+       const hook = createStartWorkHook(createMockPluginInput(), { worktreeEnabled: false })
+       const output = {
+         parts: [{ type: "text", text: "<session-context></session-context>" }],
+       }
+
+       // when
+       await hook["chat.message"]({ sessionID: "session-123" }, output)
+
+       // then - no worktree content should appear
+       expect(output.parts[0].text).not.toContain("Worktree Active")
+       expect(output.parts[0].text).not.toContain("git worktree")
+       expect(output.parts[0].text).toContain("Auto-Selected Plan")
+     })
+
+      test("should INJECT worktree when --worktree flag overrides worktreeEnabled:false", async () => {
+        // given - single plan + --worktree flag with path, worktreeEnabled: false (flag should override)
+        const plansDir = join(testDir, ".sisyphus", "plans")
+        mkdirSync(plansDir, { recursive: true })
+        writeFileSync(join(plansDir, "my-plan.md"), "# Plan\n- [ ] Task 1")
+        detectSpy.mockReturnValue("/some/path")
+
+        const mockShowToast = (createMockPluginInput().client.tui.showToast as any) as ReturnType<typeof mock>
+        const hook = createStartWorkHook(createMockPluginInput(), { worktreeEnabled: false })
+        const output = {
+          parts: [{ type: "text", text: "<session-context>\n<user-request>--worktree /some/path</user-request>\n</session-context>" }],
+        }
+
+        // when
+        await hook["chat.message"]({ sessionID: "session-123" }, output)
+
+        // then - flag overrides config, worktree content IS injected
+        expect(output.parts[0].text).toContain("Worktree Active")
+        expect(output.parts[0].text).toContain("CRITICAL — DO NOT FORGET")
+        expect(output.parts[0].text).toContain("/some/path")
+      })
+
+     test("should NOT inject worktree content when resuming with existing worktree_path but worktreeEnabled is false", async () => {
+       // given - existing boulder with worktree_path, but worktreeEnabled: false
+       const planPath = join(testDir, "plan.md")
+       writeFileSync(planPath, "# Plan\n- [ ] Task 1")
+       const existingState: BoulderState = {
+         active_plan: planPath,
+         started_at: "2026-01-01T00:00:00Z",
+         session_ids: ["old-session"],
+         plan_name: "plan",
+         worktree_path: "/existing/wt",
+       }
+       writeBoulderState(testDir, existingState)
+
+       const hook = createStartWorkHook(createMockPluginInput(), { worktreeEnabled: false })
+       const output = {
+         parts: [{ type: "text", text: "<session-context></session-context>" }],
+       }
+
+       // when
+       await hook["chat.message"]({ sessionID: "session-456" }, output)
+
+       // then - no worktree content despite existing worktree_path
+       expect(output.parts[0].text).not.toContain("Worktree Active")
+       expect(output.parts[0].text).not.toContain("/existing/wt")
+       expect(output.parts[0].text).toContain("RESUMING")
+     })
+
+       test("should STORE worktree_path in boulder.json when --worktree flag overrides worktreeEnabled:false", async () => {
+         // given - single plan, worktreeEnabled: false, valid --worktree flag (flag should override)
+         const plansDir = join(testDir, ".sisyphus", "plans")
+         mkdirSync(plansDir, { recursive: true })
+         writeFileSync(join(plansDir, "my-plan.md"), "# Plan\n- [ ] Task 1")
+         detectSpy.mockReturnValue("/some/valid/wt")
+
+         const hook = createStartWorkHook(createMockPluginInput(), { worktreeEnabled: false })
+         const output = {
+           parts: [{ type: "text", text: "<session-context>\n<user-request>--worktree /some/valid/wt</user-request>\n</session-context>" }],
+         }
+
+         // when
+         await hook["chat.message"]({ sessionID: "session-123" }, output)
+
+         // then - boulder.json SHOULD have worktree_path because flag overrides config
+         const state = readBoulderState(testDir)
+         expect(state?.worktree_path).toBe("/some/valid/wt")
+       })
+
+       test("should NOT override when --worktree flag has no path value and worktreeEnabled is false", async () => {
+         // given - single plan, --worktree flag without path value, worktreeEnabled: false
+         const plansDir = join(testDir, ".sisyphus", "plans")
+         mkdirSync(plansDir, { recursive: true })
+         writeFileSync(join(plansDir, "my-plan.md"), "# Plan\n- [ ] Task 1")
+
+         const hook = createStartWorkHook(createMockPluginInput(), { worktreeEnabled: false })
+         const output = {
+           parts: [{ type: "text", text: "<session-context>\n<user-request>--worktree</user-request>\n</session-context>" }],
+         }
+
+         // when
+         await hook["chat.message"]({ sessionID: "session-123" }, output)
+
+         // then - no override (flag needs a path value), no worktree content
+         expect(output.parts[0].text).not.toContain("Worktree Active")
+         expect(output.parts[0].text).not.toContain("git worktree")
+         const state = readBoulderState(testDir)
+         expect(state?.worktree_path).toBeUndefined()
+       })
+
+       test("should show needs setup block when override active but path is invalid", async () => {
+         // given - single plan, --worktree flag with invalid path, worktreeEnabled: false
+         const plansDir = join(testDir, ".sisyphus", "plans")
+         mkdirSync(plansDir, { recursive: true })
+         writeFileSync(join(plansDir, "my-plan.md"), "# Plan\n- [ ] Task 1")
+         detectSpy.mockReturnValue(null)
+
+         const hook = createStartWorkHook(createMockPluginInput(), { worktreeEnabled: false })
+         const output = {
+           parts: [{ type: "text", text: "<session-context>\n<user-request>--worktree /invalid/path</user-request>\n</session-context>" }],
+         }
+
+         // when
+         await hook["chat.message"]({ sessionID: "session-123" }, output)
+
+         // then - needs setup block shown, worktree_path undefined
+         expect(output.parts[0].text).toContain("needs setup")
+         expect(output.parts[0].text).toContain("git worktree add /invalid/path")
+         const state = readBoulderState(testDir)
+         expect(state?.worktree_path).toBeUndefined()
+       })
+
+       test("should override and show worktree active when resuming with --worktree flag and worktreeEnabled is false", async () => {
+         // given - existing boulder state, --worktree flag with valid path, worktreeEnabled: false
+         const planPath = join(testDir, "plan.md")
+         writeFileSync(planPath, "# Plan\n- [ ] Task 1")
+         const existingState: BoulderState = {
+           active_plan: planPath,
+           started_at: "2026-01-01T00:00:00Z",
+           session_ids: ["old-session"],
+           plan_name: "plan",
+         }
+         writeBoulderState(testDir, existingState)
+         detectSpy.mockReturnValue("/override/wt")
+
+         const hook = createStartWorkHook(createMockPluginInput(), { worktreeEnabled: false })
+         const output = {
+           parts: [{ type: "text", text: "<session-context>\n<user-request>--worktree /override/wt</user-request>\n</session-context>" }],
+         }
+
+         // when
+         await hook["chat.message"]({ sessionID: "session-456" }, output)
+
+         // then - override is active, worktree content shown, worktree_path stored
+         expect(output.parts[0].text).toContain("Worktree Active")
+         expect(output.parts[0].text).toContain("/override/wt")
+         expect(output.parts[0].text).toContain("RESUMING")
+         const state = readBoulderState(testDir)
+         expect(state?.worktree_path).toBe("/override/wt")
+       })
     })
-  })
 })
