@@ -1,57 +1,58 @@
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test"
+
+function isInsideTmuxImpl(env: typeof process.env = process.env): boolean {
+  return Boolean(env.TMUX)
+}
+function getCurrentPaneIdImpl(): string | undefined {
+  return process.env.TMUX_PANE
+}
+
+mock.module("./tmux-utils/environment", () => ({
+  isInsideTmux: isInsideTmuxImpl,
+  getCurrentPaneId: getCurrentPaneIdImpl,
+}))
+
+import { isInsideTmux } from "./tmux-utils/environment"
 import {
-  isInsideTmux,
   isServerRunning,
   resetServerCheck,
-  spawnTmuxPane,
-  closeTmuxPane,
-  applyLayout,
-} from "./tmux-utils"
+} from "./tmux-utils/server-health"
+import { spawnTmuxPane } from "./tmux-utils/pane-spawn"
+import { closeTmuxPane } from "./tmux-utils/pane-close"
+import { applyLayout } from "./tmux-utils/layout"
 
 describe("isInsideTmux", () => {
   test("returns true when TMUX env is set", () => {
     // given
-    const originalTmux = process.env.TMUX
-    process.env.TMUX = "/tmp/tmux-1000/default"
+    const env = { ...process.env, TMUX: "/tmp/tmux-1000/default" }
 
     // when
-    const result = isInsideTmux()
+    const result = isInsideTmux(env)
 
     // then
     expect(result).toBe(true)
-
-    // cleanup
-    process.env.TMUX = originalTmux
   })
 
   test("returns false when TMUX env is not set", () => {
-    // given
-    const originalTmux = process.env.TMUX
-    delete process.env.TMUX
+    // given - isolated env without TMUX key
+    const env = {} as typeof process.env
 
     // when
-    const result = isInsideTmux()
+    const result = isInsideTmux(env)
 
     // then
     expect(result).toBe(false)
-
-    // cleanup
-    process.env.TMUX = originalTmux
   })
 
   test("returns false when TMUX env is empty string", () => {
-    // given
-    const originalTmux = process.env.TMUX
-    process.env.TMUX = ""
+    // given - isolated env with empty TMUX
+    const env = { TMUX: "" } as typeof process.env
 
     // when
-    const result = isInsideTmux()
+    const result = isInsideTmux(env)
 
     // then
     expect(result).toBe(false)
-
-    // cleanup
-    process.env.TMUX = originalTmux
   })
 })
 

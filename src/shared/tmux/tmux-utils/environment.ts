@@ -1,7 +1,7 @@
 export type SplitDirection = "-h" | "-v"
 
-export function isInsideTmux(): boolean {
-	return Boolean(process.env.TMUX)
+export function isInsideTmux(env: typeof process.env = process.env): boolean {
+	return Boolean(env.TMUX)
 }
 
 export function getCurrentPaneId(): string | undefined {
