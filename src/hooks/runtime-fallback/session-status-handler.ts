@@ -5,6 +5,7 @@ import { log } from "../../shared/logger"
 import { extractAutoRetrySignal } from "./error-classifier"
 import { createFallbackState } from "./fallback-state"
 import { getFallbackModelsForSession } from "./fallback-models"
+import { blacklistProvider } from "../../shared/global-blacklist"
 import { normalizeRetryStatusMessage, extractRetryAttempt } from "../../shared/retry-status-utils"
 import { resolveFallbackBootstrapModel } from "./fallback-bootstrap-model"
 import { dispatchFallbackRetry } from "./fallback-retry-dispatcher"
@@ -108,12 +109,16 @@ export function createSessionStatusHandler(
 
     await helpers.abortSessionRequest(sessionID, "session.status.retry-signal")
 
+    // Extract provider BEFORE prepareFallback updates state
+    const currentModelProvider = state.currentModel.split("/")[0]
+
     await dispatchFallbackRetry(deps, helpers, {
       sessionID,
       state,
       fallbackModels,
       resolvedAgent,
       source: "session.status",
+      
     })
   }
 }

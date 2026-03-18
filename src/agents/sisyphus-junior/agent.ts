@@ -14,6 +14,7 @@ import type { AgentConfig } from "@opencode-ai/sdk"
 import type { AgentMode } from "../types"
 import { isGptModel, isGeminiModel } from "../types"
 import type { AgentOverrideConfig } from "../../config/schema"
+import { isProviderBlacklisted } from "../../shared/global-blacklist"
 import {
   createAgentToolRestrictions,
   type PermissionValue,
@@ -79,14 +80,42 @@ export function buildSisyphusJuniorPrompt(
 export function createSisyphusJuniorAgentWithOverrides(
   override: AgentOverrideConfig | undefined,
   systemDefaultModel?: string,
-  useTaskSystem = false
+  useTaskSystem = false,
+  fallbackModels?: string[]
 ): AgentConfig {
   if (override?.disable) {
     override = undefined
   }
 
   const overrideModel = (override as { model?: string } | undefined)?.model
-  const model = overrideModel ?? systemDefaultModel ?? SISYPHUS_JUNIOR_DEFAULTS.model
+  let model = overrideModel ?? systemDefaultModel ?? SISYPHUS_JUNIOR_DEFAULTS.model
+  
+  // Check if model provider is blacklisted and use fallback if needed
+  if (model) {
+    const parts = model.split("/")
+    if (parts.length >= 2) {
+      const providerID = parts[0]
+      const blacklisted = isProviderBlacklisted(providerID)
+      if (blacklisted && fallbackModels && fallbackModels.length > 0) {
+        // Use first non-blacklisted fallback model from config
+        for (const fallback of fallbackModels) {
+          const fallbackParts = fallback.split("/")
+          if (fallbackParts.length >= 2) {
+            const fallbackProvider = fallbackParts[0]
+            const fallbackBlacklisted = isProviderBlacklisted(fallbackProvider)
+            if (!fallbackBlacklisted) {
+              model = fallback
+              break
+            }
+          } else {
+            // Skip invalid fallback model format (must be "provider/model")
+            // Models without "/" prefix cannot be used for fallback
+            continue
+          }
+        }
+      }
+    }
+  }
   const temperature = override?.temperature ?? SISYPHUS_JUNIOR_DEFAULTS.temperature
 
   const promptAppend = override?.prompt_append

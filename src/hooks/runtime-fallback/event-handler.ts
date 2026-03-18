@@ -2,11 +2,12 @@ import type { HookDeps } from "./types"
 import type { AutoRetryHelpers } from "./auto-retry"
 import { HOOK_NAME } from "./constants"
 import { log } from "../../shared/logger"
-import { extractStatusCode, extractErrorName, classifyErrorType, isRetryableError } from "./error-classifier"
+import { extractStatusCode, extractErrorName, classifyErrorType, isRetryableError, getErrorMessage } from "./error-classifier"
 import { createFallbackState } from "./fallback-state"
 import { getFallbackModelsForSession } from "./fallback-models"
 import { SessionCategoryRegistry } from "../../shared/session-category-registry"
 import { resolveFallbackBootstrapModel } from "./fallback-bootstrap-model"
+import { blacklistProvider, isProviderBlacklisted } from "../../shared/global-blacklist"
 import { dispatchFallbackRetry } from "./fallback-retry-dispatcher"
 import { createSessionStatusHandler } from "./session-status-handler"
 
@@ -134,11 +135,8 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
     let state = sessionStates.get(sessionID)
     const fallbackModels = getFallbackModelsForSession(sessionID, resolvedAgent, pluginConfig)
 
-    if (fallbackModels.length === 0) {
-      log(`[${HOOK_NAME}] No fallback models configured`, { sessionID, agent })
-      return
-    }
-
+    // Get current model for blacklisting BEFORE any early returns
+    // We need to blacklist even if there are no fallback models configured
     if (!state) {
       const initialModel = resolveFallbackBootstrapModel({
         sessionID,
@@ -157,6 +155,28 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
       sessionLastAccess.set(sessionID, Date.now())
     } else {
       sessionLastAccess.set(sessionID, Date.now())
+    }
+
+    // Extract and blacklist the CURRENT model's provider BEFORE prepareFallback updates it
+    // Only blacklist for rate limit errors (429), not for other retryable errors like "model not found"
+    // This MUST happen before the fallbackModels.length check to ensure provider is always blacklisted
+    const statusCode = extractStatusCode(error, config.retry_on_errors)
+    const isRateLimit = statusCode === 429 || /rate.*limit|too.*many.*requests/i.test(getErrorMessage(error))
+    const currentModelProvider = state.currentModel.split("/")[0]
+    if (currentModelProvider && isRateLimit) {
+      blacklistProvider(currentModelProvider, config.cooldown_seconds, `Rate limit error`)
+      log(`[${HOOK_NAME}] Blacklisted provider due to rate limit error`, {
+        sessionID,
+        provider: currentModelProvider,
+        model: state.currentModel,
+        source: "session.error",
+      })
+    }
+
+    // Early return if no fallback models AFTER blacklisting
+    if (fallbackModels.length === 0) {
+      log(`[${HOOK_NAME}] No fallback models configured`, { sessionID, agent })
+      return
     }
 
     await dispatchFallbackRetry(deps, helpers, {

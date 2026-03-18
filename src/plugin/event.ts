@@ -6,10 +6,14 @@ import {
   getMainSessionID,
   getSessionAgent,
   setMainSession,
+  setSessionAgent,
   subagentSessions,
   syncSubagentSessions,
   updateSessionAgent,
 } from "../features/claude-code-session-state";
+import { clearBlacklistGuard } from "../hooks/blacklist-guard";
+import { clearSubagentBlacklistGuard } from "../hooks/subagent-blacklist-guard";
+import { isProviderBlacklisted } from "../shared/global-blacklist";
 import {
   clearPendingModelFallback,
   clearSessionFallbackChain,
@@ -25,6 +29,7 @@ import { shouldRetryError } from "../shared/model-error-classifier";
 import { buildFallbackChainFromModels } from "../shared/fallback-chain-from-models";
 import { extractRetryAttempt, normalizeRetryStatusMessage } from "../shared/retry-status-utils";
 import { clearSessionModel, getSessionModel, setSessionModel } from "../shared/session-model-state";
+import { getSessionSystemPrompt } from "../shared/session-system-prompt-state";
 import { deleteSessionTools } from "../shared/session-tools-store";
 import { lspManager } from "../tools";
 
@@ -164,7 +169,7 @@ export function createEventHandler(args: {
   // Avoid triggering multiple abort+continue cycles for the same failing assistant message.
   const lastHandledModelErrorMessageID = new Map<string, string>();
   const lastHandledRetryStatusKey = new Map<string, string>();
-  const lastKnownModelBySession = new Map<string, { providerID: string; modelID: string }>();
+  const lastKnownModelBySession = new Map<string, { providerID: string; modelID: string; agentName?: string }>();
 
   const resolveFallbackProviderID = (sessionID: string, providerHint?: string): string => {
     const sessionModel = getSessionModel(sessionID);
@@ -236,9 +241,15 @@ export function createEventHandler(args: {
       log("[event] model-fallback abort failed", { sessionID, source, error });
     });
 
+    // Retrieve the original system prompt to preserve agent behavior during fallback
+    const systemPrompt = getSessionSystemPrompt(sessionID);
+
     const promptBody = {
       path: { id: sessionID },
-      body: { parts: [{ type: "text" as const, text: "continue" }] },
+      body: {
+        parts: [{ type: "text" as const, text: "continue" }],
+        ...(systemPrompt ? { system: systemPrompt } : {}),
+      },
       query: { directory: pluginContext.directory },
     };
 
@@ -298,6 +309,26 @@ export function createEventHandler(args: {
 
       if (!sessionInfo?.parentID) {
         setMainSession(sessionInfo?.id);
+      } else {
+        // This is a subagent session - track it for fallback handling
+        // This handles BOTH call_omo_agent subagents AND native task tool subagents
+        if (sessionInfo?.id) {
+          subagentSessions.add(sessionInfo.id);
+          log("[event] Tracked subagent session", { sessionID: sessionInfo.id, parentID: sessionInfo.parentID });
+          
+          // Extract agent name from title for ANY subagent
+          const title = sessionInfo.title || "";
+          const agentMatch = title.match(/@([^\s]+)\s+subagent/i);
+          const agentName = agentMatch ? agentMatch[1].toLowerCase() : "sisyphus-junior";
+          
+          // Store agent name for this subagent session
+          setSessionAgent(sessionInfo.id, agentName);
+          log("[event] Set agent for subagent session", { sessionID: sessionInfo.id, agentName });
+          
+          // Apply fallback chain for ALL subagents
+          applyUserConfiguredFallbackChain(sessionInfo.id, agentName, "anthropic", args.pluginConfig);
+          log("[event] Set up fallback chain for subagent", { sessionID: sessionInfo.id, agentName });
+        }
       }
 
       firstMessageVariantGate.markSessionCreated(sessionInfo);
@@ -330,9 +361,9 @@ export function createEventHandler(args: {
         firstMessageVariantGate.clear(sessionInfo.id);
         clearSessionModel(sessionInfo.id);
         syncSubagentSessions.delete(sessionInfo.id);
-        if (wasSyncSubagentSession) {
-          subagentSessions.delete(sessionInfo.id);
-        }
+        subagentSessions.delete(sessionInfo.id);
+        clearSubagentBlacklistGuard(sessionInfo.id);
+        clearBlacklistGuard(sessionInfo.id);
         deleteSessionTools(sessionInfo.id);
         await managers.skillMcpManager.disconnectSession(sessionInfo.id);
         await lspManager.cleanupTempDirectoryClients();
@@ -354,8 +385,9 @@ export function createEventHandler(args: {
         }
         const providerID = info?.providerID as string | undefined;
         const modelID = info?.modelID as string | undefined;
+        const agentName = agent || getSessionAgent(sessionID);
         if (providerID && modelID && !isCompactionMessage) {
-          lastKnownModelBySession.set(sessionID, { providerID, modelID });
+          lastKnownModelBySession.set(sessionID, { providerID, modelID, agentName });
           setSessionModel(sessionID, { providerID, modelID });
         }
       }
@@ -516,6 +548,17 @@ export function createEventHandler(args: {
         else if (sessionID && shouldRetryError(errorInfo) && !isRuntimeFallbackEnabled && isModelFallbackEnabled) {
           let agentName = getSessionAgent(sessionID);
 
+          // For subagents without tracked agent name, use session tracking
+          if (!agentName && subagentSessions.has(sessionID)) {
+            const lastKnown = lastKnownModelBySession.get(sessionID);
+            if (lastKnown?.agentName) {
+              agentName = lastKnown.agentName;
+            } else {
+              agentName = "sisyphus-junior";
+            }
+            log("[event] Using subagent name for fallback", { sessionID, agentName });
+          }
+
           if (!agentName && sessionID === getMainSessionID()) {
             if (errorMessage.includes("claude-opus") || errorMessage.includes("opus")) {
               agentName = "sisyphus";
@@ -550,6 +593,33 @@ export function createEventHandler(args: {
       } catch (err) {
         const sessionID = props?.sessionID as string | undefined;
         log("[event] model-fallback error in session.error:", { sessionID, error: err });
+      }
+    }
+
+    // Handle agent cycle events (Shift+Tab / Alt+Tab agent switching)
+    // When user switches agents, we check if the current provider is blacklisted
+    // and show a warning toast if so. Note: We can't prevent the switch, but we
+    // can warn the user that their next message will use a fallback provider.
+    if (event.type === "tui.command.execute") {
+      const command = props?.command as string | undefined;
+      if (command === "agent.cycle" || command === "agent.cycle_reverse") {
+        const sessionID = getMainSessionID();
+        if (sessionID) {
+          const lastKnown = lastKnownModelBySession.get(sessionID);
+          const currentProvider = lastKnown?.providerID;
+          
+          if (currentProvider && isProviderBlacklisted(currentProvider)) {
+            // Show warning toast - the provider is blacklisted
+            // The next message will automatically use the fallback
+            log("[event] Agent cycled while provider blacklisted", {
+              sessionID,
+              provider: currentProvider,
+            });
+            
+            // Note: We can't easily show a toast here without access to client.tui
+            // But the next message will trigger the blacklist-guard and show the fallback
+          }
+        }
       }
     }
   };

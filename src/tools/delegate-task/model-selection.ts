@@ -3,6 +3,7 @@ import { normalizeModel } from "../../shared/model-normalization"
 import { fuzzyMatchModel } from "../../shared/model-availability"
 import { transformModelForProvider } from "../../shared/provider-model-id-transform"
 import { hasConnectedProvidersCache, hasProviderModelsCache } from "../../shared/connected-providers-cache"
+import { isProviderBlacklisted } from "../../shared/global-blacklist"
 import { parseModelString, parseVariantFromModelID } from "./model-string-parser"
 
 function isExplicitHighModel(model: string): boolean {
@@ -44,14 +45,14 @@ function parseUserFallbackModel(fallbackModel: string): {
 }
 
 
-export function resolveModelForDelegateTask(input: {
+export async function resolveModelForDelegateTask(input: {
   userModel?: string
   userFallbackModels?: string[]
   categoryDefaultModel?: string
   fallbackChain?: FallbackEntry[]
   availableModels: Set<string>
   systemDefaultModel?: string
-}): { model: string; variant?: string } | { skipped: true } | undefined {
+}): Promise<{ model: string; variant?: string } | { skipped: true } | undefined> {
   const userModel = normalizeModel(input.userModel)
   if (userModel) {
     return { model: userModel }
@@ -95,6 +96,15 @@ export function resolveModelForDelegateTask(input: {
         const parsedFallback = parseUserFallbackModel(fallbackModel)
         if (!parsedFallback) continue
 
+        // Check if provider is blacklisted
+        if (parsedFallback.providerHint && parsedFallback.providerHint.length > 0) {
+          const providerID = parsedFallback.providerHint[0]
+          const blacklisted = isProviderBlacklisted(providerID)
+          if (blacklisted) {
+            continue  // Skip blacklisted provider
+          }
+        }
+
         const match = fuzzyMatchModel(parsedFallback.baseModel, input.availableModels, parsedFallback.providerHint)
         if (match) {
           return { model: match, variant: parsedFallback.variant }
@@ -106,15 +116,25 @@ export function resolveModelForDelegateTask(input: {
   const fallbackChain = input.fallbackChain
   if (fallbackChain && fallbackChain.length > 0) {
     if (input.availableModels.size === 0) {
-      const first = fallbackChain[0]
-      const provider = first?.providers?.[0]
-      if (provider) {
-        const transformedModelId = transformModelForProvider(provider, first.model)
-        return { model: `${provider}/${transformedModelId}`, variant: first.variant }
+      // Find first non-blacklisted provider in the chain
+      for (const entry of fallbackChain) {
+        for (const provider of entry.providers) {
+          const blacklisted = isProviderBlacklisted(provider)
+          if (!blacklisted) {
+            const transformedModelId = transformModelForProvider(provider, entry.model)
+            return { model: `${provider}/${transformedModelId}`, variant: entry.variant }
+          }
+        }
       }
     } else {
       for (const entry of fallbackChain) {
         for (const provider of entry.providers) {
+          // Check if provider is blacklisted
+          const blacklisted = isProviderBlacklisted(provider)
+          if (blacklisted) {
+            continue  // Skip blacklisted provider
+          }
+          
           const fullModel = `${provider}/${entry.model}`
           const match = fuzzyMatchModel(fullModel, input.availableModels, [provider])
           if (match) {
@@ -128,11 +148,16 @@ export function resolveModelForDelegateTask(input: {
 
         const crossProviderMatch = fuzzyMatchModel(entry.model, input.availableModels)
         if (crossProviderMatch) {
-          if (explicitHighModel && entry.variant === "high" && crossProviderMatch === explicitHighBaseModel) {
-            return { model: explicitHighModel }
-          }
+          // Check if the matched model's provider is blacklisted
+          const matchProvider = crossProviderMatch.split("/")[0]
+          const blacklisted = isProviderBlacklisted(matchProvider)
+          if (!blacklisted) {
+            if (explicitHighModel && entry.variant === "high" && crossProviderMatch === explicitHighBaseModel) {
+              return { model: explicitHighModel }
+            }
 
-          return { model: crossProviderMatch, variant: entry.variant }
+            return { model: crossProviderMatch, variant: entry.variant }
+          }
         }
       }
     }

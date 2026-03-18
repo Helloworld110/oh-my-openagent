@@ -106,7 +106,7 @@ Available categories: ${allCategoryNames}`,
         : undefined
     }
   } else {
-    const resolution = resolveModelForDelegateTask({
+    const resolution = await resolveModelForDelegateTask({
       userModel: explicitCategoryModel ?? overrideModel,
       userFallbackModels: normalizedConfiguredFallbackModels,
       categoryDefaultModel: resolved.model,

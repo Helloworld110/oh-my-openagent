@@ -1,19 +1,20 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, beforeEach } from "bun:test"
 import type { HookDeps, RuntimeFallbackPluginInput } from "./types"
 import type { AutoRetryHelpers } from "./auto-retry"
 import { createFallbackState } from "./fallback-state"
 import { createEventHandler } from "./event-handler"
+import { clearBlacklist, isProviderBlacklisted } from "../../shared/global-blacklist"
 
 function createContext(): RuntimeFallbackPluginInput {
   return {
     client: {
       session: {
-        abort: async () => ({}),
+        abort: async () => ({ }),
         messages: async () => ({ data: [] }),
-        promptAsync: async () => ({}),
+        promptAsync: async () => ({ }),
       },
       tui: {
-        showToast: async () => ({}),
+        showToast: async () => ({ }),
       },
     },
     directory: "/test/dir",
@@ -59,6 +60,36 @@ function createHelpers(deps: HookDeps, abortCalls: string[], clearCalls: string[
 }
 
 describe("createEventHandler", () => {
+  beforeEach(() => {
+    clearBlacklist()
+  })
+
+  it("#given a model not found error #when session.error fires #then provider is NOT blacklisted", async () => {
+    // given
+    const sessionID = "session-model-not-found"
+    const deps = createDeps()
+    const abortCalls: string[] = []
+    const clearCalls: string[] = []
+    const state = createFallbackState("bailian-coding-plan/kimi-k2.5")
+    deps.sessionStates.set(sessionID, state)
+    deps.sessionLastAccess.set(sessionID, Date.now())
+    const handler = createEventHandler(deps, createHelpers(deps, abortCalls, clearCalls))
+
+    // when - simulate a model not found error (not 429)
+    await handler({
+      event: {
+        type: "session.error",
+        properties: {
+          sessionID,
+          error: { name: "UnknownError", data: { message: "Model not found: bailian-coding-plan/kimi-k2.5" } },
+        },
+      },
+    })
+
+    // then - provider should NOT be blacklisted (only rate limits trigger blacklist)
+    expect(isProviderBlacklisted("bailian-coding-plan")).toBe(false)
+  })
+
   it("#given a session retry dedupe key #when session.stop fires #then the retry dedupe key is cleared", async () => {
     // given
     const sessionID = "session-stop"

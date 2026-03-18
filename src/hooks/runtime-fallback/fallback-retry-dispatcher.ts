@@ -17,7 +17,7 @@ export async function dispatchFallbackRetry(
   helpers: AutoRetryHelpers,
   options: DispatchFallbackRetryOptions,
 ): Promise<void> {
-  const result = prepareFallback(
+  const result = await prepareFallback(
     options.sessionID,
     options.state,
     options.fallbackModels,
