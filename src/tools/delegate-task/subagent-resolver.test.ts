@@ -47,7 +47,7 @@ describe("resolveSubagentExecution", () => {
     logSpy?.mockRestore()
   })
 
-  test("returns delegation error when agent discovery fails instead of silently proceeding", async () => {
+  test("returns catalog error when agent discovery fails", async () => {
     //#given
     const resolverError = new Error("agents API unavailable")
     const args = createBaseArgs()
@@ -61,28 +61,43 @@ describe("resolveSubagentExecution", () => {
     //#then
     expect(result.agentToUse).toBe("")
     expect(result.categoryModel).toBeUndefined()
-    expect(result.error).toBe("Failed to delegate to agent \"oracle\": agents API unavailable")
+    expect(result.error).toBe('Failed to fetch agent catalog for "oracle"')
   })
 
-  test("logs failure details when subagent resolution throws", async () => {
+  test("fails closed when pre-fetched catalog is null - returns error", async () => {
     //#given
     const args = createBaseArgs({ subagent_type: "review" })
     const executorCtx = createExecutorContext(async () => {
       throw new Error("network timeout")
     })
+    const agentsSpy = spyOn(executorCtx.client.app, "agents")
 
     //#when
-    await resolveSubagentExecution(args, executorCtx, "sisyphus", "deep")
+    const result = await resolveSubagentExecution(args, executorCtx, "sisyphus", "deep", null)
 
     //#then
-    expect(logSpy).toHaveBeenCalledTimes(1)
-    const callArgs = logSpy?.mock.calls[0]
-    expect(callArgs?.[0]).toBe("[delegate-task] Failed to resolve subagent execution")
-    expect(callArgs?.[1]).toEqual({
-      requestedAgent: "review",
-      parentAgent: "sisyphus",
-      error: "network timeout",
+    expect(result.agentToUse).toBe("")
+    expect(result.categoryModel).toBeUndefined()
+    expect(result.error).toBe('Failed to fetch agent catalog for "review"')
+    expect(agentsSpy).not.toHaveBeenCalled()
+  })
+
+  test("should return error for primary agent when catalog is null", async () => {
+    //#given
+    const args = createBaseArgs({ subagent_type: "sisyphus" })
+    const executorCtx = createExecutorContext(async () => {
+      throw new Error("network timeout")
     })
+    const agentsSpy = spyOn(executorCtx.client.app, "agents")
+
+    //#when
+    const result = await resolveSubagentExecution(args, executorCtx, "hephaestus", "deep", null)
+
+    //#then
+    expect(result.agentToUse).toBe("")
+    expect(result.categoryModel).toBeUndefined()
+    expect(result.error).toBe('Failed to fetch agent catalog for "sisyphus"')
+    expect(agentsSpy).not.toHaveBeenCalled()
   })
 
   test("normalizes matched agent model string before returning categoryModel", async () => {
