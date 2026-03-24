@@ -311,6 +311,8 @@ export class BackgroundManager {
         fallbackChain: input.fallbackChain,
         attemptCount: 0,
         category: input.category,
+        steps: input.steps,
+        permission: input.permission,
       }
 
       this.tasks.set(task.id, task)
@@ -529,6 +531,8 @@ export class BackgroundManager {
           setSessionTools(sessionID, tools)
           return tools
         })(),
+        ...(input.steps !== undefined ? { steps: input.steps } : {}),
+        ...(input.permission ? { permission: input.permission } : {}),
         parts: [createInternalAgentTextPart(input.prompt)],
       },
     }).catch((error) => {
@@ -805,6 +809,8 @@ export class BackgroundManager {
           setSessionTools(existingTask.sessionID!, tools)
           return tools
         })(),
+        ...(existingTask.steps !== undefined ? { steps: existingTask.steps } : {}),
+        ...(existingTask.permission ? { permission: existingTask.permission } : {}),
         parts: [createInternalAgentTextPart(input.prompt)],
       },
     }).catch((error) => {
