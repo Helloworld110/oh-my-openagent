@@ -3952,6 +3952,22 @@
       },
       "additionalProperties": false
     },
+    "code_graph_context": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "binary_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
     "tmux": {
       "type": "object",
       "properties": {
