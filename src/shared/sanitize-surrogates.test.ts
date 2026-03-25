@@ -16,6 +16,16 @@ describe("fixJsonSurrogateEscapes", () => {
     const input = "smile: \\uD83D\\uDE00"
     expect(fixJsonSurrogateEscapes(input)).toBe(input)
   })
+
+  it("preserves escaped backslash before surrogate-range hex — no data corruption", () => {
+    const input = "\\\\uD83D"
+    expect(fixJsonSurrogateEscapes(input)).toBe("\\\\uD83D")
+  })
+
+  it("preserves escaped backslash before valid surrogate pair text — no data corruption", () => {
+    const input = "\\\\uD83D\\\\uDE00"
+    expect(fixJsonSurrogateEscapes(input)).toBe("\\\\uD83D\\\\uDE00")
+  })
 })
 
 describe("sanitizeSurrogates", () => {

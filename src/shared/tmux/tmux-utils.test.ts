@@ -1,17 +1,4 @@
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test"
-
-function isInsideTmuxImpl(env: typeof process.env = process.env): boolean {
-  return Boolean(env.TMUX)
-}
-function getCurrentPaneIdImpl(): string | undefined {
-  return process.env.TMUX_PANE
-}
-
-mock.module("./tmux-utils/environment", () => ({
-  isInsideTmux: isInsideTmuxImpl,
-  getCurrentPaneId: getCurrentPaneIdImpl,
-}))
-
 import { isInsideTmux } from "./tmux-utils/environment"
 import {
   isServerRunning,

@@ -63,6 +63,14 @@ export function fixJsonSurrogateEscapes(input: string): string {
   let index = 0
 
   while (index < input.length) {
+    // Skip escaped backslashes (\\) to prevent the second \ from being
+    // misread as the start of a \uXXXX escape (e.g. \\uD83D is NOT a surrogate)
+    if (input[index] === "\\" && index + 1 < input.length && input[index + 1] === "\\") {
+      result += "\\\\"
+      index += 2
+      continue
+    }
+
     const unicodeEscape = readUnicodeEscape(input, index)
     if (!unicodeEscape) {
       result += input[index] ?? ""
