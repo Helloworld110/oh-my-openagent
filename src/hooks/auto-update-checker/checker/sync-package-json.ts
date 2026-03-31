@@ -1,6 +1,7 @@
 import * as crypto from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { LEGACY_PLUGIN_NAME, PLUGIN_NAME } from "../../../shared"
 import { CACHE_DIR, PACKAGE_NAME } from "../constants"
 import { log } from "../../../shared/logger"
 import type { PluginEntryInfo } from "./plugin-entry"
@@ -16,6 +17,7 @@ export interface SyncResult {
 }
 
 const EXACT_SEMVER_REGEX = /^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/
+const KNOWN_DEPENDENCY_KEYS = [PLUGIN_NAME, LEGACY_PLUGIN_NAME, PACKAGE_NAME] as const
 
 function safeUnlink(filePath: string): void {
   try {
@@ -32,8 +34,20 @@ function getIntentVersion(pluginInfo: PluginEntryInfo): string {
   return pluginInfo.pinnedVersion
 }
 
-export function syncCachePackageJsonToIntent(pluginInfo: PluginEntryInfo): SyncResult {
-  const cachePackageJsonPath = path.join(CACHE_DIR, "package.json")
+function getDependencyKey(pkgJson: CachePackageJson): string | null {
+  for (const dependencyKey of KNOWN_DEPENDENCY_KEYS) {
+    if (pkgJson.dependencies?.[dependencyKey]) {
+      return dependencyKey
+    }
+  }
+  return null
+}
+
+export function syncCachePackageJsonToIntent(
+  pluginInfo: PluginEntryInfo,
+  workspaceDir: string = CACHE_DIR
+): SyncResult {
+  const cachePackageJsonPath = path.join(workspaceDir, "package.json")
 
   if (!fs.existsSync(cachePackageJsonPath)) {
     log("[auto-update-checker] Cache package.json not found, nothing to sync")
@@ -57,12 +71,19 @@ export function syncCachePackageJsonToIntent(pluginInfo: PluginEntryInfo): SyncR
     return { synced: false, error: "parse_error", message: "Failed to parse cache package.json (malformed JSON)" }
   }
 
-  if (!pkgJson || !pkgJson.dependencies?.[PACKAGE_NAME]) {
-    log("[auto-update-checker] Plugin not in cache package.json dependencies, nothing to sync")
-    return { synced: false, error: "plugin_not_in_deps", message: "Plugin not in cache package.json dependencies" }
+  const dependencyKey = pkgJson ? getDependencyKey(pkgJson) : null
+  if (!pkgJson || !dependencyKey) {
+    log("[auto-update-checker] Plugin not in workspace package.json dependencies, nothing to sync")
+    return { synced: false, error: "plugin_not_in_deps", message: "Plugin not in workspace package.json dependencies" }
   }
 
-  const currentVersion = pkgJson.dependencies[PACKAGE_NAME]
+  const dependencies = pkgJson.dependencies
+  if (!dependencies) {
+    log("[auto-update-checker] Workspace package.json dependencies disappeared during sync")
+    return { synced: false, error: "plugin_not_in_deps", message: "Plugin not in workspace package.json dependencies" }
+  }
+
+  const currentVersion = dependencies[dependencyKey]
   const intentVersion = getIntentVersion(pluginInfo)
 
   if (currentVersion === intentVersion) {
@@ -83,7 +104,7 @@ export function syncCachePackageJsonToIntent(pluginInfo: PluginEntryInfo): SyncR
     )
   }
 
-  pkgJson.dependencies[PACKAGE_NAME] = intentVersion
+  dependencies[dependencyKey] = intentVersion
 
   const tmpPath = `${cachePackageJsonPath}.${crypto.randomUUID()}`
   try {

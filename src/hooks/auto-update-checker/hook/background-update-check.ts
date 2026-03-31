@@ -2,6 +2,7 @@ import type { PluginInput } from "@opencode-ai/plugin"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { runBunInstallWithDetails } from "../../../cli/config-manager"
+import { LEGACY_PLUGIN_NAME, PLUGIN_NAME } from "../../../shared"
 import { log } from "../../../shared/logger"
 import { getOpenCodeCacheDir, getOpenCodeConfigPaths } from "../../../shared"
 import { invalidatePackage } from "../cache"
@@ -14,6 +15,18 @@ function getPinnedVersionToastMessage(latestVersion: string): string {
   return `Update available: ${latestVersion} (version pinned, update manually)`
 }
 
+function hasInstalledPackage(workspaceDir: string): boolean {
+  const packageNames = new Set([PLUGIN_NAME, LEGACY_PLUGIN_NAME, PACKAGE_NAME])
+
+  for (const packageName of packageNames) {
+    if (existsSync(join(workspaceDir, "node_modules", packageName, "package.json"))) {
+      return true
+    }
+  }
+
+  return false
+}
+
 /**
  * Resolves the active install workspace.
  * Same logic as doctor check: prefer config-dir if installed, fall back to cache-dir.
@@ -22,16 +35,13 @@ function resolveActiveInstallWorkspace(): string {
   const configPaths = getOpenCodeConfigPaths({ binary: "opencode" })
   const cacheDir = getOpenCodeCacheDir()
 
-  const configInstallPath = join(configPaths.configDir, "node_modules", PACKAGE_NAME, "package.json")
-  const cacheInstallPath = join(cacheDir, "node_modules", PACKAGE_NAME, "package.json")
-
   // Prefer config-dir if installed there, otherwise fall back to cache-dir
-  if (existsSync(configInstallPath)) {
+  if (hasInstalledPackage(configPaths.configDir)) {
     log(`[auto-update-checker] Active workspace: config-dir (${configPaths.configDir})`)
     return configPaths.configDir
   }
 
-  if (existsSync(cacheInstallPath)) {
+  if (hasInstalledPackage(cacheDir)) {
     log(`[auto-update-checker] Active workspace: cache-dir (${cacheDir})`)
     return cacheDir
   }
@@ -99,9 +109,10 @@ export async function runBackgroundUpdateCheck(
     return
   }
 
-  // Sync cache package.json to match opencode.json intent before updating
+  // Sync the active workspace package.json to match opencode.json intent before updating.
   // This handles the case where user switched from pinned version to tag (e.g., 3.10.0 -> @latest)
-  const syncResult = syncCachePackageJsonToIntent(pluginInfo)
+  const activeWorkspace = resolveActiveInstallWorkspace()
+  const syncResult = syncCachePackageJsonToIntent(pluginInfo, activeWorkspace)
 
   // Abort on ANY sync error to prevent corrupting a bad state further
   if (syncResult.error) {
@@ -112,7 +123,6 @@ export async function runBackgroundUpdateCheck(
 
   invalidatePackage(PACKAGE_NAME)
 
-  const activeWorkspace = resolveActiveInstallWorkspace()
   const installSuccess = await runBunInstallSafe(activeWorkspace)
 
   if (installSuccess) {

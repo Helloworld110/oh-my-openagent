@@ -1,7 +1,9 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { LEGACY_PLUGIN_NAME, PLUGIN_NAME } from "../../../shared"
 import type { PackageJson } from "../types"
-import { PACKAGE_NAME } from "../constants"
+
+const KNOWN_PACKAGE_NAMES = new Set([PLUGIN_NAME, LEGACY_PLUGIN_NAME])
 
 export function findPackageJsonUp(startPath: string): string | null {
   try {
@@ -14,7 +16,7 @@ export function findPackageJsonUp(startPath: string): string | null {
         try {
           const content = fs.readFileSync(pkgPath, "utf-8")
           const pkg = JSON.parse(content) as PackageJson
-          if (pkg.name === PACKAGE_NAME) return pkgPath
+          if (pkg.name && KNOWN_PACKAGE_NAMES.has(pkg.name)) return pkgPath
         } catch {
           // ignore
         }
