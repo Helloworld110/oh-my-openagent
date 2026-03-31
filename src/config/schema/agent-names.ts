@@ -11,6 +11,9 @@ export const BuiltinAgentNameSchema = z.enum([
   "metis",
   "momus",
   "atlas",
+  "athena",
+  "athena-junior",
+  "council-member",
   "sisyphus-junior",
 ])
 
@@ -37,6 +40,9 @@ export const OverridableAgentNameSchema = z.enum([
   "explore",
   "multimodal-looker",
   "atlas",
+  "athena",
+  "athena-junior",
+  "council-member",
 ])
 
 export const AgentNameSchema = BuiltinAgentNameSchema

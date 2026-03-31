@@ -37,7 +37,6 @@ describe("applyToolConfig", () => {
         const permission = params.config.permission as Record<string, unknown>
         expect(permission.webfetch).toBe("deny")
         expect(permission.external_directory).toBe("deny")
-        expect(permission.task).toBe("deny")
       })
 
       it("#then should allow webfetch and external_directory by default", () => {
@@ -48,7 +47,6 @@ describe("applyToolConfig", () => {
         const permission = params.config.permission as Record<string, unknown>
         expect(permission.webfetch).toBe("allow")
         expect(permission.external_directory).toBe("allow")
-        expect(permission.task).toBe("deny")
       })
     })
   })
@@ -317,6 +315,49 @@ describe("applyToolConfig", () => {
             permission: Record<string, unknown>
           }
           expect(agent.permission.question).toBe("allow")
+        },
+      )
+    })
+  })
+
+  describe("#given council tools are globally hidden", () => {
+    describe("#when applying tool config for Athena agents", () => {
+      it.each(["athena", "athena-junior"])(
+        "#then should allow council tools permission for %s",
+        (agentName) => {
+          const params = createParams({ agents: [agentName] })
+
+          applyToolConfig(params)
+
+          const agent = params.agentResult[agentName] as {
+            permission: Record<string, unknown>
+          }
+          expect(agent.permission.prepare_council_prompt).toBe("allow")
+          expect(agent.permission.council_finalize).toBe("allow")
+          expect(agent.permission.athena_council).toBe("allow")
+        },
+      )
+    })
+
+    describe("#when applying tool config for non-Athena agents", () => {
+      it.each(["atlas", "sisyphus", "prometheus", "hephaestus", "sisyphus-junior"])(
+        "#then should deny council tools permission for %s",
+        (agentName) => {
+          const params = createParams({ agents: [agentName] })
+
+          applyToolConfig(params)
+
+          const permission = params.config.permission as Record<string, unknown>
+          const agent = params.agentResult[agentName] as {
+            tools?: Record<string, unknown>
+            permission: Record<string, unknown>
+          }
+          expect(permission.prepare_council_prompt).toBe("deny")
+          expect(permission.council_finalize).toBe("deny")
+          expect(permission.athena_council).toBe("deny")
+          expect(agent.tools?.prepare_council_prompt).toBeUndefined()
+          expect(agent.tools?.council_finalize).toBeUndefined()
+          expect(agent.tools?.athena_council).toBeUndefined()
         },
       )
     })

@@ -11,6 +11,7 @@ import {
   builtinTools,
   createBackgroundTools,
   createCallOmoAgent,
+  createSwitchAgentTool,
   createLookAt,
   createSkillMcpTool,
   createSkillTool,
@@ -26,7 +27,10 @@ import {
   createTaskList,
   createTaskUpdateTool,
   createHashlineEditTool,
+  createPrepareCouncilPromptTool,
+  createAthenaCouncilTool,
 } from "../tools"
+import { createCouncilFinalize } from "../tools/council-archive"
 import { getMainSessionID } from "../features/claude-code-session-state"
 import { filterDisabledTools } from "../shared/disabled-tools"
 import { log } from "../shared"
@@ -120,6 +124,10 @@ export function createToolRegistry(args: {
   )
   const lookAt = isMultimodalLookerEnabled ? createLookAt(ctx) : null
 
+  const isAthenaEnabled = !(pluginConfig.disabled_agents ?? []).some(
+    (agent) => agent.toLowerCase() === "athena",
+  )
+
   const delegateTask = createDelegateTask({
     manager: managers.backgroundManager,
     client: ctx.client,
@@ -171,6 +179,7 @@ export function createToolRegistry(args: {
     mcpManager: managers.skillMcpManager,
     getSessionID: getSessionIDForMcp,
     gitMasterConfig: pluginConfig.git_master,
+    directory: ctx.directory,
     browserProvider: skillContext.browserProvider,
     nativeSkills: "skills" in ctx ? (ctx as { skills: SkillLoadOptions["nativeSkills"] }).skills : undefined,
   })
@@ -199,6 +208,9 @@ export function createToolRegistry(args: {
     ...createSessionManagerTools(ctx),
     ...backgroundTools,
     call_omo_agent: callOmoAgent,
+    switch_agent: createSwitchAgentTool({
+      client: ctx.client,
+    }),
     ...(lookAt ? { look_at: lookAt } : {}),
     task: delegateTask,
     skill_mcp: skillMcpTool,
@@ -206,6 +218,15 @@ export function createToolRegistry(args: {
     interactive_bash,
     ...taskToolsRecord,
     ...hashlineToolsRecord,
+    ...(isAthenaEnabled ? {
+      prepare_council_prompt: createPrepareCouncilPromptTool(ctx.directory),
+      council_finalize: createCouncilFinalize(ctx.directory),
+      athena_council: createAthenaCouncilTool({
+        backgroundManager: managers.backgroundManager,
+        councilConfig: pluginConfig.agents?.athena?.council,
+        directory: ctx.directory,
+      }),
+    } : {}),
   }
 
   for (const toolDefinition of Object.values(allTools)) {

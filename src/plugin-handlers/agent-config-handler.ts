@@ -92,7 +92,13 @@ export async function applyAgentConfig(params: {
   const disabledSkills = new Set<string>(params.pluginConfig.disabled_skills ?? []);
   const useTaskSystem = params.pluginConfig.experimental?.task_system ?? true;
   const disableOmoEnv = params.pluginConfig.experimental?.disable_omo_env ?? false;
-
+  const athenaCouncilConfig = params.pluginConfig.agents?.athena?.council
+  const athenaConfig = params.pluginConfig.agents?.athena
+  const athenaNonInteractiveConfig = {
+    non_interactive_mode: athenaConfig?.non_interactive_mode,
+    non_interactive_members: athenaConfig?.non_interactive_members,
+    non_interactive_member_list: athenaConfig?.non_interactive_member_list,
+  }
   const includeClaudeAgents = params.pluginConfig.claude_code?.agents ?? true;
   const userAgents = includeClaudeAgents ? loadUserAgents() : {};
   const projectAgents = includeClaudeAgents ? loadProjectAgents(params.ctx.directory) : {};
@@ -120,7 +126,6 @@ export async function applyAgentConfig(params: {
         ? ((config as Record<string, unknown>).description as string)
         : "",
     }));
-
   const builtinAgents = await createBuiltinAgents(
     migratedDisabledAgents,
     params.pluginConfig.agents,
@@ -134,7 +139,10 @@ export async function applyAgentConfig(params: {
     currentModel,
     disabledSkills,
     useTaskSystem,
+    athenaCouncilConfig,
     disableOmoEnv,
+    athenaConfig?.bulk_launch ?? false,
+    athenaNonInteractiveConfig,
   );
 
   const disabledAgentNames = new Set(

@@ -43,6 +43,8 @@ export interface BackgroundTask {
   result?: string
   error?: string
   progress?: TaskProgress
+  /** Current session state cached from polling (e.g., 'idle', 'running', 'retry') */
+  sessionState?: string
   parentModel?: { providerID: string; modelID: string }
   model?: DelegatedModelConfig
   /** Fallback chain for runtime retry on model errors */
@@ -61,6 +63,14 @@ export interface BackgroundTask {
   isUnstableAgent?: boolean
   /** Category used for this task (e.g., 'quick', 'visual-engineering') */
   category?: string
+  /** Flag to write raw output to file on completion */
+  writeOutputToFile?: boolean
+  /** Path to the output file after successful write */
+  outputFilePath?: string
+  /** Race condition guard: prevents concurrent re-entry during async completion */
+  _isCompleting?: boolean
+  /** TTL in milliseconds for this task (defaults to TASK_TTL_MS if not set) */
+  ttl?: number
 
   /** Last message count for stability detection */
   lastMsgCount?: number
@@ -86,6 +96,10 @@ export interface LaunchInput {
   skills?: string[]
   skillContent?: string
   category?: string
+  /** Flag to write raw output to file on completion */
+  writeOutputToFile?: boolean
+  /** TTL in milliseconds for this task (defaults to TASK_TTL_MS if not set) */
+  ttl?: number
   sessionPermission?: SessionPermissionRule[]
 }
 

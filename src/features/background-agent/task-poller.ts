@@ -14,6 +14,7 @@ import {
   TASK_TTL_MS,
 } from "./constants"
 import { removeTaskToastTracking } from "./remove-task-toast-tracking"
+import { isCouncilMemberAgent } from "./council-continuation-enforcer"
 
 import { isActiveSessionStatus } from "./session-status-classifier"
 
@@ -24,6 +25,8 @@ const TERMINAL_TASK_STATUSES = new Set<BackgroundTask["status"]>([
   "cancelled",
   "interrupt",
 ])
+
+const TTL_EXEMPT_AGENTS = new Set(["athena-junior"])
 
 export function pruneStaleTasksAndNotifications(args: {
   tasks: Map<string, BackgroundTask>
@@ -67,6 +70,10 @@ export function pruneStaleTasksAndNotifications(args: {
     if (!timestamp) continue
 
     const age = now - timestamp
+
+    if (TTL_EXEMPT_AGENTS.has(task.agent.toLowerCase())) continue
+    if (isCouncilMemberAgent(task.agent)) continue
+
     if (age <= effectiveTtl) continue
 
     const ttlMinutes = Math.round(effectiveTtl / 60000)

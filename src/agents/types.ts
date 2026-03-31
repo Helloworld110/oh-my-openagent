@@ -124,6 +124,9 @@ export type BuiltinAgentName =
   | "metis"
   | "momus"
   | "atlas"
+  | "athena"
+  | "athena-junior"
+  | "council-member"
   | "sisyphus-junior";
 
 export type OverridableAgentName = "build" | BuiltinAgentName;

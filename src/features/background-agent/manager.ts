@@ -15,6 +15,7 @@ import {
   resolveInheritedPromptTools,
   createInternalAgentTextPart,
 } from "../../shared"
+import { normalizeAgentForPrompt } from "../../shared/agent-display-names"
 import { applySessionPromptParams } from "../../shared/session-prompt-params-helpers"
 import { setSessionTools } from "../../shared/session-tools-store"
 import { SessionCategoryRegistry } from "../../shared/session-category-registry"
@@ -69,6 +70,9 @@ import {
   type SubagentSpawnContext,
 } from "./subagent-spawn-limits"
 
+import { writeTaskOutput } from "./task-output-writer"
+import { isCouncilMemberAgent, sendCouncilContinuationNudge, resetCouncilNudgeCount } from "./council-continuation-enforcer"
+import { sessionHasCouncilResponse } from "./council-response-checker"
 type OpencodeClient = PluginInput["client"]
 
 
@@ -312,6 +316,8 @@ export class BackgroundManager {
         fallbackChain: input.fallbackChain,
         attemptCount: 0,
         category: input.category,
+        writeOutputToFile: input.writeOutputToFile,
+        ttl: input.ttl,
       }
 
       this.tasks.set(task.id, task)
@@ -876,6 +882,18 @@ export class BackgroundManager {
     }
   }
 
+  private async nudgeCouncilMemberIfNeeded(task: BackgroundTask, sessionID: string): Promise<boolean> {
+    if (!isCouncilMemberAgent(task.agent)) return false
+
+    const hasResponse = await sessionHasCouncilResponse(this.client, sessionID)
+    if (hasResponse) {
+      resetCouncilNudgeCount(task.id)
+      return false
+    }
+
+    return sendCouncilContinuationNudge(this.client, task, sessionID)
+  }
+
   handleEvent(event: Event): void {
     const props = event.properties
 
@@ -986,6 +1004,23 @@ export class BackgroundManager {
       }
     }
 
+    if (event.type === "session.compacted") {
+      const sessionID = typeof props?.sessionID === "string"
+        ? props.sessionID
+        : typeof (props?.info as { id?: string } | undefined)?.id === "string"
+          ? (props!.info as { id: string }).id
+          : undefined
+      if (!sessionID) return
+
+      const task = this.findBySession(sessionID)
+      if (!task || task.status !== "running") return
+
+      if (task.progress) {
+        task.progress.lastUpdate = new Date()
+      }
+      log("[background-agent] Session compacted, deferring next idle:", { taskId: task.id, sessionID })
+    }
+
     if (event.type === "session.idle") {
       if (!props || typeof props !== "object") return
       handleSessionIdleBackgroundEvent({
@@ -994,6 +1029,7 @@ export class BackgroundManager {
         idleDeferralTimers: this.idleDeferralTimers,
         validateSessionHasOutput: (id) => this.validateSessionHasOutput(id),
         checkSessionTodos: (id) => this.checkSessionTodos(id),
+        nudgeCouncilMemberIfNeeded: (task, sid) => this.nudgeCouncilMemberIfNeeded(task, sid),
         tryCompleteTask: (task, source) => this.tryCompleteTask(task, source),
         emitIdleEvent: (sessionID) => this.handleEvent({ type: "session.idle", properties: { sessionID } }),
       })
@@ -1034,6 +1070,7 @@ export class BackgroundManager {
         this.unregisterRootDescendant(task.rootSessionID)
       }
       this.taskHistory.record(task.parentSessionID, { id: task.id, sessionID: task.sessionID, agent: task.agent, description: task.description, status: "error", category: task.category, startedAt: task.startedAt, completedAt: task.completedAt })
+      resetCouncilNudgeCount(task.id)
 
       if (task.concurrencyKey) {
         this.concurrencyManager.release(task.concurrencyKey)
@@ -1375,6 +1412,7 @@ export class BackgroundManager {
       task.error = reason
     }
     this.taskHistory.record(task.parentSessionID, { id: task.id, sessionID: task.sessionID, agent: task.agent, description: task.description, status: "cancelled", category: task.category, startedAt: task.startedAt, completedAt: task.completedAt })
+    resetCouncilNudgeCount(task.id)
 
     if (task.concurrencyKey) {
       this.concurrencyManager.release(task.concurrencyKey)
@@ -1487,10 +1525,22 @@ export class BackgroundManager {
       return false
     }
 
+    // Prevent concurrent re-entry during async file write
+    if (task._isCompleting) return false
+    task._isCompleting = true
+
+    // Write output to file if requested (before status flip)
+    if (task.writeOutputToFile) {
+      const filePath = await writeTaskOutput(task, this.client, this.directory)
+      if (filePath) task.outputFilePath = filePath
+    }
+
     // Atomically mark as completed to prevent race conditions
     task.status = "completed"
     task.completedAt = new Date()
+    task.sessionState = undefined
     this.taskHistory.record(task.parentSessionID, { id: task.id, sessionID: task.sessionID, agent: task.agent, description: task.description, status: "completed", category: task.category, startedAt: task.startedAt, completedAt: task.completedAt })
+    resetCouncilNudgeCount(task.id)
 
     if (task.rootSessionID) {
       this.unregisterRootDescendant(task.rootSessionID)
@@ -1694,10 +1744,11 @@ Use \`background_output(task_id="${task.id}")\` to retrieve this result when rea
         }
 
         const resolvedTools = resolveInheritedPromptTools(task.parentSessionID, tools)
+        const promptAgent = normalizeAgentForPrompt(agent)
 
         log("[background-agent] notifyParentSession context:", {
           taskId: task.id,
-          resolvedAgent: agent,
+          resolvedAgent: promptAgent,
           resolvedModel: model,
         })
 
@@ -1709,7 +1760,7 @@ Use \`background_output(task_id="${task.id}")\` to retrieve this result when rea
             path: { id: task.parentSessionID },
             body: {
               noReply: !shouldReply,
-              ...(agent !== undefined ? { agent } : {}),
+              ...(promptAgent !== undefined ? { agent: promptAgent } : {}),
               ...(model !== undefined ? { model } : {}),
               ...(resolvedTools ? { tools: resolvedTools } : {}),
               parts: [createInternalAgentTextPart(notification)],
@@ -1762,6 +1813,7 @@ Use \`background_output(task_id="${task.id}")\` to retrieve this result when rea
         task.status = "error"
         task.error = errorMessage
         task.completedAt = new Date()
+        resetCouncilNudgeCount(task.id)
         if (!wasPending && task.rootSessionID) {
           this.unregisterRootDescendant(task.rootSessionID)
         }
@@ -1884,7 +1936,9 @@ Use \`background_output(task_id="${task.id}")\` to retrieve this result when rea
 
       try {
         const sessionStatus = allStatuses[sessionID]
-        // Handle retry before checking running state
+        task.sessionState = sessionStatus?.type
+
+        // Handle retry before checking idle/running state
         if (sessionStatus?.type === "retry") {
           const retryMessage = typeof (sessionStatus as { message?: string }).message === "string"
             ? (sessionStatus as { message?: string }).message

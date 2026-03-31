@@ -151,6 +151,69 @@ describe("createBuiltinAgents with model overrides", () => {
     }
   })
 
+  test("Athena uses uiSelectedModel when provided", async () => {
+    // #given
+    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
+      new Set(["openai/gpt-5.2", "anthropic/claude-opus-4-6"])
+    )
+    const uiSelectedModel = "openai/gpt-5.2"
+
+    try {
+      // #when
+      const agents = await createBuiltinAgents(
+        [],
+        {},
+        undefined,
+        TEST_DEFAULT_MODEL,
+        undefined,
+        undefined,
+        [],
+        undefined,
+        undefined,
+        uiSelectedModel
+      )
+
+      // #then
+      expect(agents.athena).toBeDefined()
+      expect(agents.athena.model).toBe("openai/gpt-5.2")
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  test("user config model takes priority over uiSelectedModel for athena", async () => {
+    // #given
+    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
+      new Set(["openai/gpt-5.2", "anthropic/claude-opus-4-6"])
+    )
+    const uiSelectedModel = "openai/gpt-5.2"
+    const overrides = {
+      athena: { model: "anthropic/claude-opus-4-6" },
+    }
+
+    try {
+      // #when
+      const agents = await createBuiltinAgents(
+        [],
+        overrides,
+        undefined,
+        TEST_DEFAULT_MODEL,
+        undefined,
+        undefined,
+        [],
+        undefined,
+        undefined,
+        uiSelectedModel
+      )
+
+      // #then
+      expect(agents.athena).toBeDefined()
+      expect(agents.athena.model).toBe("anthropic/claude-opus-4-6")
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
   test("Sisyphus is created on first run when no availableModels or cache exist", async () => {
     // #given
     const systemDefaultModel = "anthropic/claude-opus-4-6"
@@ -454,7 +517,8 @@ describe("createBuiltinAgents with model overrides", () => {
       )
 
       // #then
-      const matches = (agents.sisyphus?.prompt ?? "").match(/Custom agent: researcher/gi) ?? []
+      expect(agents.sisyphus.prompt).toBeDefined()
+      const matches = (agents.sisyphus.prompt ?? "").match(/Custom agent: researcher/gi) ?? []
       expect(matches.length).toBe(1)
     } finally {
       fetchSpy.mockRestore()
@@ -727,6 +791,7 @@ describe("Hephaestus environment context toggle", () => {
       undefined,
       undefined,
       undefined,
+      undefined,
       disableFlag
     )
   }
@@ -781,6 +846,7 @@ describe("Sisyphus and Librarian environment context toggle", () => {
       undefined,
       undefined,
       [],
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -845,6 +911,7 @@ describe("Atlas is unaffected by environment context toggle", () => {
       undefined,
       undefined,
       undefined,
+      undefined,
       false
     )
 
@@ -856,6 +923,7 @@ describe("Atlas is unaffected by environment context toggle", () => {
       undefined,
       undefined,
       [],
+      undefined,
       undefined,
       undefined,
       undefined,
