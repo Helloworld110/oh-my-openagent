@@ -76,7 +76,7 @@ describe("getPlatformPackage", () => {
   // #endregion
 
   // #region Windows platform
-  test("returns windows-x64 for Windows", () => {
+  test("returns windows-x64 for Windows x64", () => {
     // #given Windows x64 platform (win32 is Node's platform name)
     const input = { platform: "win32", arch: "x64" };
 
@@ -85,6 +85,17 @@ describe("getPlatformPackage", () => {
 
     // #then returns correct package name with 'windows' not 'win32'
     expect(result).toBe("oh-my-opencode-windows-x64");
+  });
+
+  test("returns windows-arm64 for Windows ARM64", () => {
+    // #given Windows ARM64 platform (win32 is Node's platform name)
+    const input = { platform: "win32", arch: "arm64" };
+
+    // #when getting platform package
+    const result = getPlatformPackage(input);
+
+    // #then returns correct package name with 'windows' not 'win32'
+    expect(result).toBe("oh-my-opencode-windows-arm64");
   });
   // #endregion
 
