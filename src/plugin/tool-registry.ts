@@ -8,7 +8,7 @@ import type { OhMyOpenCodeConfig } from "../config"
 import type { PluginContext, ToolsRecord } from "./types"
 
 import {
-  builtinTools,
+  createLspTools,
   createBackgroundTools,
   createCallOmoAgent,
   createLookAt,
@@ -191,8 +191,11 @@ export function createToolRegistry(args: {
     ? { edit: createHashlineEditTool(ctx) }
     : {}
 
+  const useOpenCodeExperimentalLsp = pluginConfig.lsp?.useOpenCodeExperimental ?? false
+  const lspTools = createLspTools(useOpenCodeExperimentalLsp)
+
   const allTools: Record<string, ToolDefinition> = {
-    ...builtinTools,
+    ...lspTools,
     ...createGrepTools(ctx),
     ...createGlobTools(ctx),
     ...createAstGrepTools(ctx),
