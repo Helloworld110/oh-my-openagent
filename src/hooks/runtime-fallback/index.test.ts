@@ -2462,7 +2462,7 @@ describe("runtime-fallback", () => {
       expect(callBody?.model).toEqual({ providerID: "github-copilot", modelID: "claude-opus-4.6" })
     })
 
-    test("should retry atlas quota failures with display-name agent and zai fallback", async () => {
+    test("should preserve display-name agent and parsed fallback model during auto-retry", async () => {
       const promptCalls: Array<Record<string, unknown>> = []
       const hook = createRuntimeFallbackHook(
         createMockPluginInput({
