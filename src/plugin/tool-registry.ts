@@ -191,7 +191,9 @@ export function createToolRegistry(args: {
     ? { edit: createHashlineEditTool(ctx) }
     : {}
 
-  const useOpenCodeExperimentalLsp = pluginConfig.lsp?.useOpenCodeExperimental ?? false
+  const useOpenCodeExperimentalLsp =
+    (pluginConfig.lsp?.useOpenCodeExperimental ?? false) &&
+    (process.env.OPENCODE_EXPERIMENTAL_LSP_TOOL === "true" || process.env.OPENCODE_EXPERIMENTAL === "true")
   const lspTools = createLspTools(useOpenCodeExperimentalLsp)
 
   const allTools: Record<string, ToolDefinition> = {

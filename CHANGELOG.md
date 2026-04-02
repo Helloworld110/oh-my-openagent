@@ -16,11 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - See [migration guide](docs/migration/opencode-lsp.md) for details
 
 ### Deprecated
-- **Custom LSP Tools (Gradual Deprecation)**: `lsp_goto_definition` and `lsp_find_references` will be fully removed in v3.7.0
+- **Custom LSP Tools (Gradual Deprecation)**: `lsp_goto_definition` and `lsp_find_references` will be fully removed in v3.17.0
   - These tools are replaced by OpenCode's unified LSP tool when `lsp.useOpenCodeExperimental: true`
   - **Timeline**:
-    - v3.5.0: Feature flag available (default OFF)
-    - v3.6.0: Feature flag default changes to ON
-    - v3.7.0: Custom implementations fully removed
+    - v3.15.0: Feature flag available (default OFF)
+    - v3.16.0: Feature flag default changes to ON
+    - v3.17.0: Custom implementations fully removed
   - **Action Required**: Test with `lsp.useOpenCodeExperimental: true` and report any issues
-  - **Rollback**: Set `lsp.useOpenCodeExperimental: false` to keep using custom tools until v3.7.0
+  - **Rollback**: Set `lsp.useOpenCodeExperimental: false` to keep using custom tools until v3.17.0
