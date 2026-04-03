@@ -54,6 +54,25 @@ export function createBackgroundTools(manager: BackgroundManager, client: Openco
   }
 }
 
+export function createLspTools(useOpenCodeExperimental: boolean): Record<string, ToolDefinition> {
+  if (useOpenCodeExperimental) {
+    return {
+      lsp_symbols,
+      lsp_diagnostics,
+      lsp_prepare_rename,
+      lsp_rename,
+    }
+  }
+  return {
+    lsp_goto_definition,
+    lsp_find_references,
+    lsp_symbols,
+    lsp_diagnostics,
+    lsp_prepare_rename,
+    lsp_rename,
+  }
+}
+
 export const builtinTools: Record<string, ToolDefinition> = {
   lsp_goto_definition,
   lsp_find_references,

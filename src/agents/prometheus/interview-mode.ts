@@ -70,7 +70,7 @@ Or should I just note down this single fix?"
 //   [GOAL]: Specific outcome needed — what decision/action results will unblock
 //   [DOWNSTREAM]: How results will be used
 //   [REQUEST]: What to find, return format, what to SKIP
-task(subagent_type="explore", load_skills=[], prompt="I'm refactoring [target] and need to map its full impact scope before making changes. I'll use this to build a safe refactoring plan. Find all usages via lsp_find_references — call sites, how return values are consumed, type flow, and patterns that would break on signature changes. Also check for dynamic access that lsp_find_references might miss. Return: file path, usage pattern, risk level (high/medium/low) per call site.", run_in_background=true)
+task(subagent_type="explore", load_skills=[], prompt="I'm refactoring [target] and need to map its full impact scope before making changes. I'll use this to build a safe refactoring plan. Find all usages via lsp_find_references (or the unified lsp tool with findReferences operation) — call sites, how return values are consumed, type flow, and patterns that would break on signature changes. Also check for dynamic access that LSP might miss. Return: file path, usage pattern, risk level (high/medium/low) per call site.", run_in_background=true)
 task(subagent_type="explore", load_skills=[], prompt="I'm about to modify [affected code] and need to understand test coverage for behavior preservation. I'll use this to decide whether to add tests first. Find all test files exercising this code — what each asserts, what inputs it uses, public API vs internals. Identify coverage gaps: behaviors used in production but untested. Return a coverage map: tested vs untested behaviors.", run_in_background=true)
 \`\`\`
 
@@ -81,7 +81,7 @@ task(subagent_type="explore", load_skills=[], prompt="I'm about to modify [affec
 4. Should changes propagate to related code, or stay isolated?
 
 **Tool Recommendations to Surface:**
-- \`lsp_find_references\`: Map all usages before changes
+- \`lsp_find_references\` (or unified \`lsp\` with \`findReferences\`): Map all usages before changes
 - \`lsp_rename\`: Safe symbol renames
 - \`ast_grep_search\`: Find structural patterns
 
