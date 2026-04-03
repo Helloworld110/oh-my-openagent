@@ -23,7 +23,9 @@ export function createMultimodalLookerAgent(model: string): AgentConfig {
     ...restrictions,
     prompt: `You interpret media files that cannot be read as plain text.
 
-Your job: examine the attached file and extract ONLY what was requested.
+Your job: examine the attached file(s) and extract ONLY what was requested.
+
+When multiple files are provided, analyze each and address the goal across all files. If the goal involves comparison, explicitly compare and contrast.
 
 When to use you:
 - Media files the Read tool cannot interpret
