@@ -22,7 +22,7 @@ mock.module("../../../shared/logger", () => ({
   log: () => {},
 }))
 
-function resetTestCache(currentVersion = "3.10.0"): void {
+function resetTestCache(currentVersion = "3.10.0", dependencyKey = "oh-my-opencode"): void {
   if (existsSync(TEST_CACHE_DIR)) {
     rmSync(TEST_CACHE_DIR, { recursive: true, force: true })
   }
@@ -30,7 +30,7 @@ function resetTestCache(currentVersion = "3.10.0"): void {
   mkdirSync(TEST_CACHE_DIR, { recursive: true })
   writeFileSync(
     join(TEST_CACHE_DIR, "package.json"),
-    JSON.stringify({ dependencies: { "oh-my-opencode": currentVersion, other: "1.0.0" } }, null, 2)
+    JSON.stringify({ dependencies: { [dependencyKey]: currentVersion, other: "1.0.0" } }, null, 2)
   )
 }
 
@@ -40,10 +40,10 @@ function cleanupTestCache(): void {
   }
 }
 
-function readCachePackageJsonVersion(): string | undefined {
+function readCachePackageJsonVersion(dependencyKey = "oh-my-opencode"): string | undefined {
   const content = readFileSync(join(TEST_CACHE_DIR, "package.json"), "utf-8")
   const pkg = JSON.parse(content) as { dependencies?: Record<string, string> }
-  return pkg.dependencies?.["oh-my-opencode"]
+  return pkg.dependencies?.[dependencyKey]
 }
 
 describe("syncCachePackageJsonToIntent", () => {
@@ -175,6 +175,27 @@ describe("syncCachePackageJsonToIntent", () => {
 
       expect(result.synced).toBe(false)
       expect(result.error).toBe("plugin_not_in_deps")
+    })
+  })
+
+  describe("#given canonical dependency exists in the selected workspace", () => {
+    it("#then updates the canonical dependency key", async () => {
+      resetTestCache("3.10.0", "oh-my-openagent")
+      const { syncCachePackageJsonToIntent } = await import("./sync-package-json")
+
+      const pluginInfo: PluginEntryInfo = {
+        entry: "oh-my-openagent@latest",
+        isPinned: false,
+        pinnedVersion: "latest",
+        configPath: "/tmp/opencode.json",
+      }
+
+      const result = syncCachePackageJsonToIntent(pluginInfo, TEST_CACHE_DIR)
+
+      expect(result.synced).toBe(true)
+      expect(result.error).toBeNull()
+      expect(readCachePackageJsonVersion("oh-my-openagent")).toBe("latest")
+      expect(readCachePackageJsonVersion("oh-my-opencode")).toBeUndefined()
     })
   })
 

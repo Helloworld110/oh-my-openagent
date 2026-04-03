@@ -1,6 +1,6 @@
 import * as fs from "node:fs"
+import { LEGACY_PLUGIN_NAME, PLUGIN_NAME } from "../../../shared"
 import type { OpencodeConfig } from "../types"
-import { PACKAGE_NAME } from "../constants"
 import { getConfigPaths } from "./config-paths"
 import { stripJsonComments } from "./jsonc-strip"
 
@@ -22,11 +22,12 @@ export function findPluginEntry(directory: string): PluginEntryInfo | null {
       const plugins = config.plugin ?? []
 
       for (const entry of plugins) {
-        if (entry === PACKAGE_NAME) {
+        if (entry === PLUGIN_NAME || entry === LEGACY_PLUGIN_NAME) {
           return { entry, isPinned: false, pinnedVersion: null, configPath }
         }
-        if (entry.startsWith(`${PACKAGE_NAME}@`)) {
-          const pinnedVersion = entry.slice(PACKAGE_NAME.length + 1)
+        if (entry.startsWith(`${PLUGIN_NAME}@`) || entry.startsWith(`${LEGACY_PLUGIN_NAME}@`)) {
+          const prefix = entry.startsWith(`${PLUGIN_NAME}@`) ? PLUGIN_NAME : LEGACY_PLUGIN_NAME
+          const pinnedVersion = entry.slice(prefix.length + 1)
           const isPinned = EXACT_SEMVER_REGEX.test(pinnedVersion.trim())
           return { entry, isPinned, pinnedVersion, configPath }
         }

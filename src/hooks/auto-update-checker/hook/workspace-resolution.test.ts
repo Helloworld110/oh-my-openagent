@@ -63,6 +63,8 @@ mock.module("./update-toasts", () => ({
 }))
 mock.module("../../../shared/logger", () => ({ log: () => {} }))
 mock.module("../../../shared", () => ({
+  PLUGIN_NAME: "oh-my-openagent",
+  LEGACY_PLUGIN_NAME: "oh-my-opencode",
   getOpenCodeCacheDir: () => TEST_CACHE_DIR,
   getOpenCodeConfigPaths: () => ({
     configDir: TEST_CONFIG_DIR,
@@ -159,6 +161,29 @@ describe("workspace resolution", () => {
       await runBackgroundUpdateCheck(mockCtx, true, getToastMessage)
 
       //#then - install should be called with config-dir
+      const mockCalls = mockRunBunInstallWithDetails.mock.calls
+      expect(mockCalls[0][0]?.workspaceDir).toBe(TEST_CONFIG_DIR)
+    })
+  })
+
+  describe("#given config-dir has only the canonical install", () => {
+    it("uses config-dir for sync and install", async () => {
+      //#given - config-dir has only canonical installation metadata
+      mkdirSync(join(TEST_CONFIG_DIR, "node_modules", "oh-my-openagent"), { recursive: true })
+      writeFileSync(
+        join(TEST_CONFIG_DIR, "package.json"),
+        JSON.stringify({ dependencies: { "oh-my-openagent": "3.4.0" } }, null, 2)
+      )
+      writeFileSync(
+        join(TEST_CONFIG_DIR, "node_modules", "oh-my-openagent", "package.json"),
+        JSON.stringify({ name: "oh-my-opencode", version: "3.4.0" }, null, 2)
+      )
+
+      //#when
+      await runBackgroundUpdateCheck(mockCtx, true, getToastMessage)
+
+      //#then - sync and install should both target config-dir
+      expect(mockSyncCachePackageJsonToIntent).toHaveBeenCalledWith(expect.anything(), TEST_CONFIG_DIR)
       const mockCalls = mockRunBunInstallWithDetails.mock.calls
       expect(mockCalls[0][0]?.workspaceDir).toBe(TEST_CONFIG_DIR)
     })

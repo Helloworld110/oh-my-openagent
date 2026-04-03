@@ -32,6 +32,20 @@ describe("findPluginEntry", () => {
     expect(pluginInfo?.pinnedVersion).toBeNull()
   })
 
+  test("returns unpinned for canonical package name", () => {
+    // #given plugin is configured with the canonical package name
+    fs.writeFileSync(configPath, JSON.stringify({ plugin: ["oh-my-openagent"] }))
+
+    // #when plugin entry is detected
+    const pluginInfo = findPluginEntry(temporaryDirectory)
+
+    // #then canonical entry is not pinned
+    expect(pluginInfo).not.toBeNull()
+    expect(pluginInfo?.entry).toBe("oh-my-openagent")
+    expect(pluginInfo?.isPinned).toBe(false)
+    expect(pluginInfo?.pinnedVersion).toBeNull()
+  })
+
   test("returns unpinned for latest dist-tag", () => {
     // #given plugin is configured with latest dist-tag
     fs.writeFileSync(configPath, JSON.stringify({ plugin: ["oh-my-opencode@latest"] }))
@@ -67,6 +81,20 @@ describe("findPluginEntry", () => {
 
     // #then explicit semver is treated as pin
     expect(pluginInfo).not.toBeNull()
+    expect(pluginInfo?.isPinned).toBe(true)
+    expect(pluginInfo?.pinnedVersion).toBe("3.5.2")
+  })
+
+  test("returns pinned for canonical explicit semver", () => {
+    // #given plugin is configured with canonical explicit version
+    fs.writeFileSync(configPath, JSON.stringify({ plugin: ["oh-my-openagent@3.5.2"] }))
+
+    // #when plugin entry is detected
+    const pluginInfo = findPluginEntry(temporaryDirectory)
+
+    // #then explicit semver is treated as pin
+    expect(pluginInfo).not.toBeNull()
+    expect(pluginInfo?.entry).toBe("oh-my-openagent@3.5.2")
     expect(pluginInfo?.isPinned).toBe(true)
     expect(pluginInfo?.pinnedVersion).toBe("3.5.2")
   })

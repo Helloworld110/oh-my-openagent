@@ -1,20 +1,45 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
+import { getOpenCodeCacheDir, getOpenCodeConfigPaths, LEGACY_PLUGIN_NAME, PLUGIN_NAME } from "../../../shared"
 import { log } from "../../../shared/logger"
 import type { PackageJson } from "../types"
 import { INSTALLED_PACKAGE_JSON } from "../constants"
 import { findPackageJsonUp } from "./package-json-locator"
 
-export function getCachedVersion(): string | null {
+const KNOWN_PACKAGE_NAMES = [PLUGIN_NAME, LEGACY_PLUGIN_NAME] as const
+
+function readVersionFromPackageJson(filePath: string): string | null {
+  if (!fs.existsSync(filePath)) return null
+
   try {
-    if (fs.existsSync(INSTALLED_PACKAGE_JSON)) {
-      const content = fs.readFileSync(INSTALLED_PACKAGE_JSON, "utf-8")
-      const pkg = JSON.parse(content) as PackageJson
-      if (pkg.version) return pkg.version
-    }
+    const content = fs.readFileSync(filePath, "utf-8")
+    const pkg = JSON.parse(content) as PackageJson
+    return pkg.version ?? null
   } catch {
-    // ignore
+    return null
+  }
+}
+
+function getInstalledPackageJsonCandidates(): string[] {
+  const configPaths = getOpenCodeConfigPaths({ binary: "opencode" })
+  const cacheDir = getOpenCodeCacheDir()
+
+  return [
+    INSTALLED_PACKAGE_JSON,
+    ...KNOWN_PACKAGE_NAMES.map((packageName) =>
+      path.join(configPaths.configDir, "node_modules", packageName, "package.json")
+    ),
+    ...KNOWN_PACKAGE_NAMES.map((packageName) =>
+      path.join(cacheDir, "node_modules", packageName, "package.json")
+    ),
+  ]
+}
+
+export function getCachedVersion(): string | null {
+  for (const packageJsonPath of getInstalledPackageJsonCandidates()) {
+    const version = readVersionFromPackageJson(packageJsonPath)
+    if (version) return version
   }
 
   try {
