@@ -131,11 +131,14 @@ export async function wakeOpenClaw(
   }
 }
 
-export async function initializeOpenClaw(config: OpenClawConfig): Promise<void> {
+export async function initializeOpenClaw(config: OpenClawConfig): Promise<boolean> {
   const replyListener = config.replyListener
   if (config.enabled && (replyListener?.discordBotToken || replyListener?.telegramBotToken)) {
-    await startReplyListener(config)
+    const result = await startReplyListener(config)
+    return result.success && result.started
   }
+
+  return false
 }
 
 export { startReplyListener, stopReplyListener }
