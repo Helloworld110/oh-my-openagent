@@ -210,6 +210,10 @@ function getPendingNotifications(manager: BackgroundManager): Map<string, string
   return (manager as unknown as { pendingNotifications: Map<string, string[]> }).pendingNotifications
 }
 
+function getNotificationQueueByParent(manager: BackgroundManager): Map<string, Promise<void>> {
+  return (manager as unknown as { notificationQueueByParent: Map<string, Promise<void>> }).notificationQueueByParent
+}
+
 function getCompletionTimers(manager: BackgroundManager): Map<string, ReturnType<typeof setTimeout>> {
   return (manager as unknown as { completionTimers: Map<string, ReturnType<typeof setTimeout>> }).completionTimers
 }
@@ -248,6 +252,30 @@ async function flushBackgroundNotifications(): Promise<void> {
     await Promise.resolve()
   }
 }
+
+describe("BackgroundManager notification settlement", () => {
+  test("hasPendingParentNotificationWork should return true for buffered notifications", () => {
+    const manager = createBackgroundManager()
+
+    manager.queuePendingNotification("ses_parent", "done")
+
+    expect(manager.hasPendingParentNotificationWork("ses_parent")).toBe(true)
+  })
+
+  test("hasPendingParentNotificationWork should return true for queued notification promises", () => {
+    const manager = createBackgroundManager()
+
+    getNotificationQueueByParent(manager).set("ses_parent", Promise.resolve())
+
+    expect(manager.hasPendingParentNotificationWork("ses_parent")).toBe(true)
+  })
+
+  test("hasPendingParentNotificationWork should return false when no notification work remains", () => {
+    const manager = createBackgroundManager()
+
+    expect(manager.hasPendingParentNotificationWork("ses_parent")).toBe(false)
+  })
+})
 
 function createToastRemoveTaskTracker(): { removeTaskCalls: string[]; resetToastManager: () => void } {
   _resetTaskToastManagerForTesting()
