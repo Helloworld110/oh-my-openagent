@@ -37,6 +37,7 @@ import { lspManager } from "../tools";
 import type { CreatedHooks } from "../create-hooks";
 import type { Managers } from "../create-managers";
 import { isTmuxIntegrationEnabled } from "../create-runtime-tmux-config";
+import { wakeOpenClaw } from "../openclaw";
 import { pruneRecentSyntheticIdles } from "./recent-synthetic-idles";
 import { normalizeSessionStatusToIdle } from "./session-status-normalizer";
 
@@ -284,6 +285,44 @@ export function createEventHandler(args: {
     return !subagentSessions.has(sessionID);
   };
 
+  const shouldSuppressStopWake = (sessionID: string): boolean => {
+    const backgroundTasks = managers.backgroundManager
+      .getAllDescendantTasks(sessionID)
+      .filter((task) => task.status === "pending" || task.status === "running");
+
+    if (backgroundTasks.length > 0) {
+      log("[event] suppressing openclaw stop wake while background tasks remain active", {
+        sessionID,
+        activeBackgroundTaskCount: backgroundTasks.length,
+      });
+      return true;
+    }
+
+    if (managers.backgroundManager.hasPendingParentNotificationWork(sessionID)) {
+      log("[event] suppressing openclaw stop wake while background notifications remain unsettled", {
+        sessionID,
+      });
+      return true;
+    }
+
+    return false;
+  };
+
+  const wakeOpenClawForStop = async (sessionID: string): Promise<void> => {
+    if (!pluginConfig.openclaw || !shouldAutoRetrySession(sessionID)) {
+      return;
+    }
+
+    if (shouldSuppressStopWake(sessionID)) {
+      return;
+    }
+
+    await wakeOpenClaw(pluginConfig.openclaw, "stop", {
+      sessionId: sessionID,
+      projectPath: pluginContext.directory,
+    });
+  };
+
   const autoContinueAfterFallback = async (sessionID: string, source: string): Promise<void> => {
     await pluginContext.client.session.abort({ path: { id: sessionID } }).catch((error) => {
       log("[event] model-fallback abort failed", { sessionID, source, error });
@@ -326,6 +365,8 @@ export function createEventHandler(args: {
           return;
         }
         recentRealIdles.set(sessionID, Date.now());
+
+        await wakeOpenClawForStop(sessionID);
       }
     }
 
@@ -340,6 +381,7 @@ export function createEventHandler(args: {
         return;
       }
       recentSyntheticIdles.set(sessionID, Date.now());
+      await wakeOpenClawForStop(sessionID);
       await dispatchToHooks(syntheticIdle as EventInput);
     }
 
@@ -378,6 +420,13 @@ export function createEventHandler(args: {
       }
 
       if (sessionInfo?.id) {
+        if (pluginConfig.openclaw && shouldAutoRetrySession(sessionInfo.id)) {
+          await wakeOpenClaw(pluginConfig.openclaw, "session-end", {
+            sessionId: sessionInfo.id,
+            projectPath: pluginContext.directory,
+          });
+        }
+
         const wasSyncSubagentSession = syncSubagentSessions.has(sessionInfo.id);
         clearSessionAgent(sessionInfo.id);
         lastHandledModelErrorMessageID.delete(sessionInfo.id);
