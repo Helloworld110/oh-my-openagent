@@ -13,8 +13,9 @@ export function createPluginDispose(args: {
     stopAll: () => Promise<void>
   }
   disposeHooks: () => void
+  disposeOpenClaw?: () => Promise<void>
 }): PluginDispose {
-  const { backgroundManager, skillMcpManager, lspManager, disposeHooks } = args
+  const { backgroundManager, skillMcpManager, lspManager, disposeHooks, disposeOpenClaw } = args
   let disposePromise: Promise<void> | null = null
 
   return async (): Promise<void> => {
@@ -38,6 +39,13 @@ export function createPluginDispose(args: {
         await lspManager.stopAll()
       } catch (error) {
         log("[plugin-dispose] lspManager.stopAll() error:", error)
+      }
+      if (disposeOpenClaw) {
+        try {
+          await disposeOpenClaw()
+        } catch (error) {
+          log("[plugin-dispose] disposeOpenClaw() error:", error)
+        }
       }
       try {
         disposeHooks()

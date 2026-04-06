@@ -7,6 +7,7 @@ import { createHooks } from "./create-hooks"
 import { createManagers } from "./create-managers"
 import { createRuntimeTmuxConfig, isTmuxIntegrationEnabled } from "./create-runtime-tmux-config"
 import { createTools } from "./create-tools"
+import { initializeOpenClaw, stopReplyListener } from "./openclaw/index"
 import { createPluginInterface } from "./plugin-interface"
 import { createPluginDispose, type PluginDispose } from "./plugin-dispose"
 
@@ -36,82 +37,108 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
   await activePluginDispose?.()
 
   const pluginConfig = loadPluginConfig(ctx.directory, ctx)
-  const tmuxIntegrationEnabled = isTmuxIntegrationEnabled(pluginConfig)
-  if (tmuxIntegrationEnabled) {
-    startTmuxCheck()
-  }
-  const disabledHooks = new Set(pluginConfig.disabled_hooks ?? [])
+  let openClawStarted = false
+  try {
+    openClawStarted = await initializeOpenClaw(
+      pluginConfig.openclaw ?? { enabled: false, gateways: {}, hooks: {} },
+    )
+    const tmuxIntegrationEnabled = isTmuxIntegrationEnabled(pluginConfig)
+    if (tmuxIntegrationEnabled) {
+      startTmuxCheck()
+    }
+    const disabledHooks = new Set(pluginConfig.disabled_hooks ?? [])
 
-  const isHookEnabled = (hookName: HookName): boolean => !disabledHooks.has(hookName)
-  const safeHookEnabled = pluginConfig.experimental?.safe_hook_creation ?? true
+    const isHookEnabled = (hookName: HookName): boolean => !disabledHooks.has(hookName)
+    const safeHookEnabled = pluginConfig.experimental?.safe_hook_creation ?? true
 
-  const firstMessageVariantGate = createFirstMessageVariantGate()
+    const firstMessageVariantGate = createFirstMessageVariantGate()
 
-  const tmuxConfig = createRuntimeTmuxConfig(pluginConfig)
+    const tmuxConfig = createRuntimeTmuxConfig(pluginConfig)
 
-  const modelCacheState = createModelCacheState()
+    const modelCacheState = createModelCacheState()
 
-  const managers = createManagers({
-    ctx,
-    pluginConfig,
-    tmuxConfig,
-    modelCacheState,
-    backgroundNotificationHookEnabled: isHookEnabled("background-notification"),
-  })
+    const managers = createManagers({
+      ctx,
+      pluginConfig,
+      tmuxConfig,
+      modelCacheState,
+      backgroundNotificationHookEnabled: isHookEnabled("background-notification"),
+    })
 
-  const toolsResult = await createTools({
-    ctx,
-    pluginConfig,
-    managers,
-  })
+    const toolsResult = await createTools({
+      ctx,
+      pluginConfig,
+      managers,
+    })
 
-  const hooks = createHooks({
-    ctx,
-    pluginConfig,
-    modelCacheState,
-    backgroundManager: managers.backgroundManager,
-    isHookEnabled,
-    safeHookEnabled,
-    mergedSkills: toolsResult.mergedSkills,
-    availableSkills: toolsResult.availableSkills,
-  })
+    const hooks = createHooks({
+      ctx,
+      pluginConfig,
+      modelCacheState,
+      backgroundManager: managers.backgroundManager,
+      isHookEnabled,
+      safeHookEnabled,
+      mergedSkills: toolsResult.mergedSkills,
+      availableSkills: toolsResult.availableSkills,
+    })
 
-  const dispose = createPluginDispose({
-    backgroundManager: managers.backgroundManager,
-    skillMcpManager: managers.skillMcpManager,
-    lspManager,
-    disposeHooks: hooks.disposeHooks,
-  })
+    const dispose = createPluginDispose({
+      backgroundManager: managers.backgroundManager,
+      skillMcpManager: managers.skillMcpManager,
+      lspManager,
+      disposeHooks: hooks.disposeHooks,
+      disposeOpenClaw: openClawStarted
+        ? async () => {
+            const result = await stopReplyListener()
+            if (!result.success) {
+              log("[OhMyOpenCodePlugin] stopReplyListener() failed during dispose", result)
+            }
+          }
+        : undefined,
+    })
 
-  const pluginInterface = createPluginInterface({
-    ctx,
-    pluginConfig,
-    firstMessageVariantGate,
-    managers,
-    hooks,
-    tools: toolsResult.filteredTools,
-  })
+    const pluginInterface = createPluginInterface({
+      ctx,
+      pluginConfig,
+      firstMessageVariantGate,
+      managers,
+      hooks,
+      tools: toolsResult.filteredTools,
+    })
 
-  activePluginDispose = dispose
+    activePluginDispose = dispose
 
-  return {
-    name: "oh-my-openagent",
-    ...pluginInterface,
+    return {
+      name: "oh-my-openagent",
+      ...pluginInterface,
 
-    "experimental.session.compacting": async (
-      _input: { sessionID: string },
-      output: { context: string[] },
-    ): Promise<void> => {
-      await hooks.compactionContextInjector?.capture(_input.sessionID)
-      await hooks.compactionTodoPreserver?.capture(_input.sessionID)
-      await hooks.claudeCodeHooks?.["experimental.session.compacting"]?.(
-        _input,
-        output,
-      )
-      if (hooks.compactionContextInjector) {
-        output.context.push(hooks.compactionContextInjector.inject(_input.sessionID))
+      "experimental.session.compacting": async (
+        _input: { sessionID: string },
+        output: { context: string[] },
+      ): Promise<void> => {
+        await hooks.compactionContextInjector?.capture(_input.sessionID)
+        await hooks.compactionTodoPreserver?.capture(_input.sessionID)
+        await hooks.claudeCodeHooks?.["experimental.session.compacting"]?.(
+          _input,
+          output,
+        )
+        if (hooks.compactionContextInjector) {
+          output.context.push(hooks.compactionContextInjector.inject(_input.sessionID))
+        }
+      },
+    }
+  } catch (error) {
+    if (openClawStarted) {
+      try {
+        const result = await stopReplyListener()
+        if (!result.success) {
+          log("[OhMyOpenCodePlugin] stopReplyListener() failed after startup failure", result)
+        }
+      } catch (stopError) {
+        log("[OhMyOpenCodePlugin] stopReplyListener() error after startup failure", stopError)
       }
-    },
+    }
+    throw error
   }
 }
 
