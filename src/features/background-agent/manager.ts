@@ -153,6 +153,7 @@ export class BackgroundManager {
   private tmuxEnabled: boolean
   private onSubagentSessionCreated?: OnSubagentSessionCreated
   private onShutdown?: () => void | Promise<void>
+  private onParentNotificationWorkSettled?: (sessionID: string) => void | Promise<void>
 
   private queuesByKey: Map<string, QueueItem[]> = new Map()
   private processingKeys: Set<string> = new Set()
@@ -658,6 +659,12 @@ export class BackgroundManager {
     return hasQueuedNotification || hasBufferedNotification
   }
 
+  setOnParentNotificationWorkSettled(
+    callback: ((sessionID: string) => void | Promise<void>) | undefined,
+  ): void {
+    this.onParentNotificationWorkSettled = callback
+  }
+
   findBySession(sessionID: string): BackgroundTask | undefined {
     for (const task of this.tasks.values()) {
       if (task.sessionID === sessionID) {
@@ -1047,7 +1054,11 @@ export class BackgroundManager {
 
         task.progress.toolCalls += 1
         task.progress.lastTool = partInfo.tool
-        const circuitBreaker = this.cachedCircuitBreakerSettings ?? (this.cachedCircuitBreakerSettings = resolveCircuitBreakerSettings(this.config))
+        let circuitBreaker = this.cachedCircuitBreakerSettings
+        if (!circuitBreaker) {
+          circuitBreaker = resolveCircuitBreakerSettings(this.config)
+          this.cachedCircuitBreakerSettings = circuitBreaker
+        }
         if (partInfo.tool) {
          task.progress.toolCallWindow = recordToolCall(
              task.progress.toolCallWindow,
@@ -1355,6 +1366,7 @@ export class BackgroundManager {
     }
 
     this.pendingNotifications.delete(sessionID)
+    this.emitParentNotificationWorkSettled(sessionID)
     const notificationContent = pendingNotifications.join("\n\n")
     const firstTextPartIndex = output.parts.findIndex((part) => part.type === "text")
 
@@ -1625,6 +1637,19 @@ export class BackgroundManager {
 
   private unregisterProcessCleanup(): void {
     unregisterManagerForCleanup(this)
+  }
+
+  private emitParentNotificationWorkSettled(sessionID: string): void {
+    if (this.hasPendingParentNotificationWork(sessionID)) {
+      return
+    }
+
+    void Promise.resolve(this.onParentNotificationWorkSettled?.(sessionID)).catch((error) => {
+      log("[background-agent] Error in parent notification settlement callback:", {
+        sessionID,
+        error,
+      })
+    })
   }
 
 
@@ -2180,6 +2205,8 @@ export class BackgroundManager {
       if (this.notificationQueueByParent.get(parentSessionID) === current) {
         this.notificationQueueByParent.delete(parentSessionID)
       }
+
+      this.emitParentNotificationWorkSettled(parentSessionID)
     }
 
     const current = previous
