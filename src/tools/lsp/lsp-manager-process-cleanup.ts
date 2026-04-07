@@ -1,4 +1,5 @@
 import { log } from "../../shared/logger"
+import { Signal } from "../../shared/signals"
 
 type ManagedClientForCleanup = {
   client: {
@@ -66,10 +67,10 @@ export function registerLspManagerProcessCleanup(options: ProcessCleanupOptions)
   const signalCleanup = () => void asyncCleanup().catch((error) => {
     logCleanupError("signal cleanup failed", error);
   });
-  registerHandler("SIGINT", signalCleanup);
-  registerHandler("SIGTERM", signalCleanup);
+  registerHandler(Signal.SIGINT.name, signalCleanup);
+  registerHandler(Signal.SIGTERM.name, signalCleanup);
   if (process.platform === "win32") {
-    registerHandler("SIGBREAK", signalCleanup);
+    registerHandler(Signal.SIGBREAK.name, signalCleanup);
   }
 
   return {

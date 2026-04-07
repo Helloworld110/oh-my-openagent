@@ -5,6 +5,7 @@ import { existsSync } from "fs"
 import * as fs from "fs"
 import { tmpdir } from "os"
 import { getCachedBinaryPath, ensureCommentCheckerBinary } from "./downloader"
+import { gracefulTerminate } from "../../shared/signals"
 
 const DEBUG = process.env.COMMENT_CHECKER_DEBUG === "1"
 const DEBUG_FILE = join(tmpdir(), "comment-checker-debug.log")
@@ -183,23 +184,11 @@ export async function runCommentChecker(input: HookInput, cliPath?: string, cust
       timeoutId = setTimeout(async () => {
         didTimeout = true
         debugLog("comment-checker timed out after 30s; sending SIGTERM")
-        try {
-          proc.kill("SIGTERM")
-        } catch (err) {
-          debugLog("failed to SIGTERM:", err)
-        }
-        const graceTimer = setTimeout(() => {
-          try {
-            proc.kill("SIGKILL")
-            debugLog("sent SIGKILL after grace period")
-          } catch {
-          }
-        }, 1000)
+        gracefulTerminate(proc, { gracePeriodMs: 1000 })
         try {
           await proc.exited
         } catch {
         }
-        clearTimeout(graceTimer)
         resolve("timeout")
       }, 30_000)
     })
