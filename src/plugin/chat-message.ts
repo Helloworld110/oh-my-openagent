@@ -1,7 +1,7 @@
 import type { OhMyOpenCodeConfig } from "../config"
 import type { PluginContext } from "./types"
 
-import { hasConnectedProvidersCache } from "../shared"
+import { OMO_INTERNAL_INITIATOR_MARKER, hasConnectedProvidersCache } from "../shared"
 import { getAgentConfigKey } from "../shared/agent-display-names"
 import { getSessionModel, setSessionModel } from "../shared/session-model-state"
 import { getMainSessionID, setSessionAgent, subagentSessions } from "../features/claude-code-session-state"
@@ -29,6 +29,10 @@ type SessionModelOverride = { providerID: string; modelID: string }
 type RawLoopCommand =
   | { command: "ralph-loop" | "ulw-loop"; args: string }
   | { command: "cancel-ralph"; args: "" }
+
+function hasInternalInitiatorMarker(parts: ChatMessagePart[]): boolean {
+  return parts.some((part) => part.type === "text" && typeof part.text === "string" && part.text.includes(OMO_INTERNAL_INITIATOR_MARKER))
+}
 
 function isStartWorkHookOutput(value: unknown): value is StartWorkHookOutput {
   if (typeof value !== "object" || value === null) return false
@@ -221,6 +225,10 @@ export function createChatMessageHandler(args: {
           },
         })
         .catch(() => {})
+    }
+
+    if (hasInternalInitiatorMarker(output.parts)) {
+      output.message["initiator"] = "agent"
     }
 
     if (hooks.ralphLoop) {

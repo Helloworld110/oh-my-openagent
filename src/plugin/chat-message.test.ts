@@ -11,6 +11,7 @@ import { readBoulderState } from "../features/boulder-state"
 import { _resetForTesting, setMainSession, subagentSessions, registerAgentName, updateSessionAgent, getSessionAgent } from "../features/claude-code-session-state"
 import { getAgentListDisplayName } from "../shared/agent-display-names"
 import { clearSessionModel, getSessionModel, setSessionModel } from "../shared/session-model-state"
+import { OMO_INTERNAL_INITIATOR_MARKER } from "../shared"
 
 type ChatMessagePart = { type: string; text?: string; [key: string]: unknown }
 type ChatMessageHandlerOutput = { message: Record<string, unknown>; parts: ChatMessagePart[] }
@@ -309,7 +310,7 @@ describe("createChatMessageHandler - TUI variant passthrough", () => {
       ): Promise<void> => {
         output.parts.push({
           type: "text",
-          text: "<system-reminder>[BACKGROUND TASK COMPLETED]</system-reminder>",
+          text: `<system-reminder>[BACKGROUND TASK COMPLETED]</system-reminder>\n${OMO_INTERNAL_INITIATOR_MARKER}`,
         })
       },
     }
@@ -323,6 +324,25 @@ describe("createChatMessageHandler - TUI variant passthrough", () => {
     //#then
     expect(output.parts).toHaveLength(1)
     expect(output.parts[0].text).toContain("[BACKGROUND TASK COMPLETED]")
+    expect(output.message["initiator"]).toBe("agent")
+  })
+
+  test("does not mark plain user text as agent-initiated", async () => {
+    //#given
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    const input = createMockInput("hephaestus", { providerID: "openai", modelID: "gpt-5.3-codex" })
+    const output = createMockOutput()
+    output.parts.push({
+      type: "text",
+      text: "normal user prompt",
+    })
+
+    //#when
+    await handler(input, output)
+
+    //#then
+    expect(output.message["initiator"]).toBeUndefined()
   })
 
   test("reuses the stored model for subsequent messages in the main session when the UI sends none", async () => {
