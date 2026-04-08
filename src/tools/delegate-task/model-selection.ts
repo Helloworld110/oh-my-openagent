@@ -1,10 +1,13 @@
 import type { FallbackEntry } from "../../shared/model-requirements"
+import type { FallbackModelObject } from "../../config/schema/fallback-models"
 import { normalizeModel } from "../../shared/model-normalization"
 import { fuzzyMatchModel } from "../../shared/model-availability"
 import { transformModelForProvider } from "../../shared/provider-model-id-transform"
 import { hasConnectedProvidersCache, hasProviderModelsCache, readConnectedProvidersCache } from "../../shared/connected-providers-cache"
 import { log } from "../../shared/logger"
 import { parseModelString, parseVariantFromModelID } from "./model-string-parser"
+import { resolveExplicitModel } from "../../shared/explicit-model-resolution"
+import { resolveExplicitFallbackModel } from "../../shared/explicit-fallback-model-resolution"
 
 function isExplicitHighModel(model: string): boolean {
   return /(?:^|\/)[^/]+-high$/.test(model)
@@ -47,7 +50,7 @@ function parseUserFallbackModel(fallbackModel: string): {
 
 export function resolveModelForDelegateTask(input: {
   userModel?: string
-  userFallbackModels?: string[]
+  userFallbackModels?: (string | FallbackModelObject)[]
   categoryDefaultModel?: string
   isUserConfiguredCategoryModel?: boolean
   fallbackChain?: FallbackEntry[]
@@ -114,7 +117,9 @@ export function resolveModelForDelegateTask(input: {
   if (userFallbackModels && userFallbackModels.length > 0) {
     if (input.availableModels.size === 0) {
       for (const fallbackModel of userFallbackModels) {
-        const parsedFallback = parseUserFallbackModel(fallbackModel)
+        const parsedFallback = parseUserFallbackModel(
+          typeof fallbackModel === "string" ? fallbackModel : fallbackModel.model,
+        )
         if (!parsedFallback) continue
 
         if (
@@ -125,16 +130,38 @@ export function resolveModelForDelegateTask(input: {
           continue
         }
 
-        return { model: parsedFallback.baseModel, variant: parsedFallback.variant, matchedFallback: true }
+        return typeof fallbackModel === "string"
+          ? { model: parsedFallback.baseModel, variant: parsedFallback.variant, matchedFallback: true }
+          : { model: parsedFallback.baseModel, matchedFallback: true }
       }
     } else {
       for (const fallbackModel of userFallbackModels) {
-        const parsedFallback = parseUserFallbackModel(fallbackModel)
-        if (!parsedFallback) continue
+        if (typeof fallbackModel === "string") {
+          const resolvedFallback = resolveExplicitFallbackModel(fallbackModel, {
+            availableModels: input.availableModels,
+          })
+          if (resolvedFallback) {
+            return {
+              model: resolvedFallback.model,
+              variant: resolvedFallback.variant,
+              matchedFallback: true,
+            }
+          }
+          continue
+        }
 
-        const match = fuzzyMatchModel(parsedFallback.baseModel, input.availableModels, parsedFallback.providerHint)
+        const parsedFallback = parseUserFallbackModel(fallbackModel.model)
+        if (!parsedFallback) {
+          continue
+        }
+
+        const match = fuzzyMatchModel(
+          parsedFallback.baseModel,
+          input.availableModels,
+          parsedFallback.providerHint,
+        )
         if (match) {
-          return { model: match, variant: parsedFallback.variant, matchedFallback: true }
+          return { model: match, matchedFallback: true }
         }
       }
     }
