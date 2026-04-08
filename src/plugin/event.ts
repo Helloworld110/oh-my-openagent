@@ -33,6 +33,8 @@ import { clearSessionModel, getSessionModel, setSessionModel } from "../shared/s
 import { clearSessionPromptParams } from "../shared/session-prompt-params-state";
 import { deleteSessionTools } from "../shared/session-tools-store";
 import { lspManager } from "../tools";
+import { wakeOpenClaw } from "../openclaw/index";
+import { getOpenClawEventNames, getOpenClawSessionID } from "./openclaw-event";
 
 import type { CreatedHooks } from "../create-hooks";
 import type { Managers } from "../create-managers";
@@ -110,6 +112,7 @@ function extractProviderModelFromErrorMessage(message: string): { providerID?: s
 
   return {};
 }
+
 function applyUserConfiguredFallbackChain(
   sessionID: string,
   agentName: string,
@@ -264,6 +267,26 @@ export function createEventHandler(args: {
     await runEventHookSafely("autoSlashCommand", hooks.autoSlashCommand?.event, input);
   };
 
+  const dispatchOpenClawEvent = async (input: EventInput): Promise<void> => {
+    const openclawConfig = pluginConfig.openclaw;
+    if (!openclawConfig?.enabled) return;
+
+    const sessionId = getOpenClawSessionID(input);
+    const eventNames = getOpenClawEventNames(input.event.type);
+
+    for (const eventName of eventNames) {
+      await wakeOpenClaw(openclawConfig, eventName, {
+        sessionId,
+        projectPath: pluginContext.directory,
+      });
+    }
+  };
+
+  const dispatchObservableEvent = async (input: EventInput): Promise<void> => {
+    await dispatchToHooks(input);
+    await runEventHookSafely("openClaw", dispatchOpenClawEvent, input);
+  };
+
   const recentSyntheticIdles = new Map<string, number>();
   const recentRealIdles = new Map<string, number>();
   const DEDUP_WINDOW_MS = 500;
@@ -329,7 +352,7 @@ export function createEventHandler(args: {
       }
     }
 
-    await dispatchToHooks(input);
+    await dispatchObservableEvent(input);
 
     const syntheticIdle = normalizeSessionStatusToIdle(input);
     if (syntheticIdle) {
@@ -340,7 +363,7 @@ export function createEventHandler(args: {
         return;
       }
       recentSyntheticIdles.set(sessionID, Date.now());
-      await dispatchToHooks(syntheticIdle as EventInput);
+      await dispatchObservableEvent(syntheticIdle as EventInput);
     }
 
     const { event } = input;

@@ -603,12 +603,19 @@ export async function pollLoop(): Promise<void> {
   log("Poll loop ended")
 }
 
-export async function startReplyListener(config: OpenClawConfig): Promise<{ success: boolean; message: string; state?: DaemonState; error?: string }> {
+export async function startReplyListener(config: OpenClawConfig): Promise<{
+  success: boolean
+  message: string
+  started: boolean
+  state?: DaemonState
+  error?: string
+}> {
   if (await isDaemonRunning()) {
     const state = readDaemonState()
     return {
       success: true,
       message: "Reply listener daemon is already running",
+      started: false,
       state: state || undefined,
     }
   }
@@ -617,6 +624,7 @@ export async function startReplyListener(config: OpenClawConfig): Promise<{ succ
     return {
       success: false,
       message: "tmux not available - reply injection requires tmux",
+      started: false,
     }
   }
 
@@ -626,6 +634,7 @@ export async function startReplyListener(config: OpenClawConfig): Promise<{ succ
     return {
       success: false,
       message: "No enabled reply listener platforms configured (missing bot tokens/channels)",
+      started: false,
     }
   }
 
@@ -663,24 +672,27 @@ export async function startReplyListener(config: OpenClawConfig): Promise<{ succ
       }
       writeDaemonState(state)
       log(`Reply listener daemon started with PID ${pid}`)
+        return {
+          success: true,
+          message: `Reply listener daemon started with PID ${pid}`,
+          started: true,
+          state,
+        }
+      }
+    
       return {
-        success: true,
-        message: `Reply listener daemon started with PID ${pid}`,
-        state,
+        success: false,
+        message: "Failed to start daemon process",
+        started: false,
+      }
+    } catch (error) {
+      return {
+        success: false,
+        message: "Failed to start daemon",
+        started: false,
+        error: error instanceof Error ? error.message : String(error),
       }
     }
-    
-    return {
-      success: false,
-      message: "Failed to start daemon process",
-    }
-  } catch (error) {
-    return {
-      success: false,
-      message: "Failed to start daemon",
-      error: error instanceof Error ? error.message : String(error),
-    }
-  }
 }
 
 export async function stopReplyListener(): Promise<{ success: boolean; message: string; state?: DaemonState; error?: string }> {
