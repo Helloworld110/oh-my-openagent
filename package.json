@@ -6,11 +6,11 @@
   "types": "dist/index.d.ts",
   "type": "module",
   "bin": {
-    "oh-my-opencode": "bin/oh-my-opencode.js"
+    "oh-my-opencode": "bin-dist/oh-my-opencode.js"
   },
   "files": [
     "dist",
-    "bin",
+    "bin-dist",
     "postinstall.mjs"
   ],
   "exports": {
@@ -21,8 +21,9 @@
     "./schema.json": "./dist/oh-my-opencode.schema.json"
   },
   "scripts": {
-    "build": "bun build src/index.ts --outdir dist --target bun --format esm --external @ast-grep/napi && tsc --emitDeclarationOnly && bun build src/cli/index.ts --outdir dist/cli --target bun --format esm --external @ast-grep/napi && bun run build:schema",
+    "build": "bun build src/index.ts --outdir dist --target bun --format esm --external @ast-grep/napi && tsc --emitDeclarationOnly && bun build src/cli/index.ts --outdir dist/cli --target bun --format esm --external @ast-grep/napi && bun run build:schema && bun run build:bin",
     "build:all": "bun run build && bun run build:binaries",
+    "build:bin": "tsc --project tsconfig.bin.json && bun -e \"const fs=require('fs'); const f='bin-dist/oh-my-opencode.js'; if(fs.existsSync(f)){const c=fs.readFileSync(f,'utf8'); if(!c.startsWith('#!/usr/bin/env node'))fs.writeFileSync(f,'#!/usr/bin/env node\\n'+c)}\"",
     "build:binaries": "bun run script/build-binaries.ts",
     "build:schema": "bun run script/build-schema.ts",
     "build:model-capabilities": "bun run script/build-model-capabilities.ts",

@@ -1,6 +1,6 @@
 import { log } from "../../shared"
-
-type ProcessCleanupEvent = NodeJS.Signals | "beforeExit" | "exit"
+import { Signal } from "../../shared/signals"
+import type { ProcessCleanupEvent } from "../../shared/signals"
 
 function registerProcessSignal(
   signal: ProcessCleanupEvent,
@@ -64,10 +64,10 @@ export function registerManagerForCleanup(manager: CleanupTarget): void {
     cleanupHandlers.set(signal, listener)
   }
 
-  registerSignal("SIGINT", true)
-  registerSignal("SIGTERM", true)
+  registerSignal(Signal.SIGINT.name, true)
+  registerSignal(Signal.SIGTERM.name, true)
   if (process.platform === "win32") {
-    registerSignal("SIGBREAK", true)
+    registerSignal(Signal.SIGBREAK.name, true)
   }
   registerSignal("beforeExit", false)
   registerSignal("exit", false)

@@ -10,6 +10,7 @@ import type { Diagnostic, ResolvedServer } from "./types"
 import { spawnProcess, type UnifiedProcess } from "./lsp-process"
 import { getLspServerAdditionalPathBases } from "./server-path-bases"
 import { log } from "../../shared/logger"
+import { Signal, gracefulTerminate } from "../../shared/signals"
 export class LSPClientTransport {
   protected proc: UnifiedProcess | null = null
   protected connection: MessageConnection | null = null
@@ -180,28 +181,10 @@ export class LSPClientTransport {
     const proc = this.proc
     if (proc) {
       this.proc = null
-      let exitedBeforeTimeout = false
       try {
-        proc.kill()
-        // Wait for exit with timeout to prevent indefinite hang
-        let timeoutId: ReturnType<typeof setTimeout> | undefined
-        const timeoutPromise = new Promise<void>((resolve) => {
-          timeoutId = setTimeout(resolve, 5000)
-        })
-        await Promise.race([
-          proc.exited.then(() => {
-            exitedBeforeTimeout = true
-          }).finally(() => timeoutId && clearTimeout(timeoutId)),
-          timeoutPromise,
-        ])
-        if (!exitedBeforeTimeout) {
-          log("[LSPClient] Process did not exit within timeout, escalating to SIGKILL")
-          try {
-            proc.kill("SIGKILL")
-            // Wait briefly for SIGKILL to take effect
-            await Promise.race([proc.exited, new Promise<void>((resolve) => setTimeout(resolve, 1000))])
-          } catch {}
-        }
+        gracefulTerminate(proc, { gracePeriodMs: 1000 })
+        // Wait for process to exit
+        await Promise.race([proc.exited, new Promise<void>((resolve) => setTimeout(resolve, 2000))])
       } catch {}
     }
     this.processExited = true

@@ -2,6 +2,7 @@ import { spawn as bunSpawn } from "bun"
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process"
 import { existsSync, statSync } from "fs"
 import { log } from "../../shared/logger"
+import { Signal } from "../../shared/signals"
 function shouldUseNodeSpawn(): boolean {
   return process.platform === "win32"
 }
@@ -118,8 +119,8 @@ function wrapNodeProcess(proc: ChildProcess): UnifiedProcess {
     exited: exitedPromise,
     kill(signal?: string) {
       try {
-        if (signal === "SIGKILL") {
-          proc.kill("SIGKILL")
+        if (signal === Signal.SIGKILL.name) {
+          proc.kill(Signal.SIGKILL.name)
         } else {
           proc.kill()
         }
