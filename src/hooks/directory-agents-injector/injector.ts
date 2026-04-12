@@ -1,6 +1,6 @@
 import type { PluginInput } from "@opencode-ai/plugin";
 import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, relative } from "node:path";
 
 import type { createDynamicTruncator } from "../../shared/dynamic-truncator";
 import { findAgentsMdUp, resolveFilePath } from "./finder";
@@ -25,13 +25,23 @@ export async function processFilePathForAgentsInjection(input: {
   filePath: string;
   sessionID: string;
   output: { title: string; output: string; metadata: unknown };
+  crossProject?: boolean;
+  nativeSupport?: boolean;
 }): Promise<void> {
   const resolved = resolveFilePath(input.ctx.directory, input.filePath);
   if (!resolved) return;
 
+  const outside = relative(input.ctx.directory, resolved).startsWith("..");
+
+  if (input.nativeSupport && !outside) return;
+
   const dir = dirname(resolved);
   const cache = getSessionCache(input.sessionCaches, input.sessionID);
-  const agentsPaths = findAgentsMdUp({ startDir: dir, rootDir: input.ctx.directory });
+  const agentsPaths = findAgentsMdUp({
+    startDir: dir,
+    rootDir: input.ctx.directory,
+    unbounded: input.crossProject && outside,
+  });
 
   let dirty = false;
   for (const agentsPath of agentsPaths) {

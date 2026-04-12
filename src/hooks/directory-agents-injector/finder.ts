@@ -12,6 +12,7 @@ export function resolveFilePath(rootDirectory: string, path: string): string | n
 export function findAgentsMdUp(input: {
   startDir: string;
   rootDir: string;
+  unbounded?: boolean;
 }): string[] {
   const found: string[] = [];
   let current = input.startDir;
@@ -30,7 +31,7 @@ export function findAgentsMdUp(input: {
     if (isRootDir) break;
     const parent = dirname(current);
     if (parent === current) break;
-    if (!parent.startsWith(input.rootDir)) break;
+    if (!input.unbounded && !parent.startsWith(input.rootDir)) break;
     current = parent;
   }
 
