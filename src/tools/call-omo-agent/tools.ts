@@ -1,5 +1,5 @@
 import { tool, type PluginInput, type ToolDefinition } from "@opencode-ai/plugin"
-import { ALLOWED_AGENTS, CALL_OMO_AGENT_DESCRIPTION } from "./constants"
+import { BUILTIN_AGENTS, CALL_OMO_AGENT_DESCRIPTION } from "./constants"
 import type { AllowedAgentType, CallOmoAgentArgs, ToolContextWithMetadata } from "./types"
 import type { BackgroundManager } from "../../features/background-agent"
 import type { CategoriesConfig, AgentOverrides } from "../../config/schema"
@@ -82,8 +82,15 @@ export function createCallOmoAgent(
   agentOverrides?: AgentOverrides,
   userCategories?: CategoriesConfig,
 ): ToolDefinition {
-  const agentDescriptions = ALLOWED_AGENTS.map(
-    (name) => `- ${name}: Specialized agent for ${name} tasks`
+  // Merge built-in agents with user-configured custom agents
+  const customAgentKeys = agentOverrides ? Object.keys(agentOverrides) : []
+  const allowedAgents = [...new Set([...BUILTIN_AGENTS, ...customAgentKeys])]
+
+  const agentDescriptions = allowedAgents.map(
+    (name) => {
+      const customDesc = agentOverrides?.[name as keyof AgentOverrides]?.description
+      return `- ${name}: ${customDesc ?? `Specialized agent for ${name} tasks`}`
+    }
   ).join("\n")
   const description = CALL_OMO_AGENT_DESCRIPTION.replace("{agents}", agentDescriptions)
 
@@ -94,7 +101,7 @@ export function createCallOmoAgent(
       prompt: tool.schema.string().describe("The task for the agent to perform"),
       subagent_type: tool.schema
         .string()
-        .describe("The type of specialized agent to use for this task (explore or librarian only)"),
+        .describe("The type of specialized agent to use for this task"),
       run_in_background: tool.schema
         .boolean()
         .describe("REQUIRED. true: run asynchronously (use background_output to get results), false: run synchronously and wait for completion"),
@@ -104,20 +111,19 @@ export function createCallOmoAgent(
       const toolCtx = toolContext as ToolContextWithMetadata
       log(`[call_omo_agent] Starting with agent: ${args.subagent_type}, background: ${args.run_in_background}`)
 
-      // Case-insensitive agent validation - allows "Explore", "EXPLORE", "explore" etc.
-      if (
-        !ALLOWED_AGENTS.some(
-          (name) => name.toLowerCase() === args.subagent_type.toLowerCase(),
-        )
-      ) {
-        return `Error: Invalid agent type "${args.subagent_type}". Only ${ALLOWED_AGENTS.join(", ")} are allowed.`
+      // Case-insensitive validation — preserve the registered name's original casing
+      const matchedAgent = allowedAgents.find(
+        (name) => name.toLowerCase() === args.subagent_type.toLowerCase(),
+      )
+      if (!matchedAgent) {
+        return `Error: Invalid agent type "${args.subagent_type}". Only ${allowedAgents.join(", ")} are allowed.`
       }
 
-      const normalizedAgent = args.subagent_type.toLowerCase() as AllowedAgentType
+      const normalizedAgent = matchedAgent as AllowedAgentType
       args = { ...args, subagent_type: normalizedAgent }
 
       // Check if agent is disabled
-      if (disabledAgents.some((disabled) => disabled.toLowerCase() === normalizedAgent)) {
+      if (disabledAgents.some((disabled) => disabled.toLowerCase() === normalizedAgent.toLowerCase())) {
         return `Error: Agent "${normalizedAgent}" is disabled via disabled_agents configuration. Remove it from disabled_agents in your ${CONFIG_BASENAME}.json to use it.`
       }
 
