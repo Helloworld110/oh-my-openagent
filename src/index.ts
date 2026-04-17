@@ -79,6 +79,7 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
 
   const managers = createManagers({
     ctx,
+
     pluginConfig,
     tmuxConfig,
     modelCacheState,

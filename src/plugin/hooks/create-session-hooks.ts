@@ -25,6 +25,7 @@ import {
   createQuestionLabelTruncatorHook,
   createPreemptiveCompactionHook,
   createRuntimeFallbackHook,
+  createLoopDetectorHook,
   createLegacyPluginToastHook,
 } from "../../hooks"
 import { createAnthropicEffortHook } from "../../hooks/anthropic-effort"
@@ -62,6 +63,7 @@ export type SessionHooks = {
   taskResumeInfo: ReturnType<typeof createTaskResumeInfoHook> | null
   anthropicEffort: ReturnType<typeof createAnthropicEffortHook> | null
   runtimeFallback: ReturnType<typeof createRuntimeFallbackHook> | null
+  loopDetector: ReturnType<typeof createLoopDetectorHook> | null
   legacyPluginToast: ReturnType<typeof createLegacyPluginToastHook> | null
 }
 
@@ -266,10 +268,13 @@ export function createSessionHooks(args: {
         }))
     : null
 
+  const loopDetector = isHookEnabled("loop-detector")
+    ? safeHook("loop-detector", () => createLoopDetectorHook(ctx))
+    : null
+
   const legacyPluginToast = isHookEnabled("legacy-plugin-toast")
     ? safeHook("legacy-plugin-toast", () => createLegacyPluginToastHook(ctx))
     : null
-
   return {
     contextWindowMonitor,
     preemptiveCompaction,
@@ -294,6 +299,7 @@ export function createSessionHooks(args: {
     taskResumeInfo,
     anthropicEffort,
     runtimeFallback,
+    loopDetector,
     legacyPluginToast,
   }
 }

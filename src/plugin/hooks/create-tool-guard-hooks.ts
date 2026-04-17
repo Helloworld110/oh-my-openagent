@@ -15,6 +15,7 @@ import {
   createHashlineReadEnhancerHook,
   createReadImageResizerHook,
   createJsonErrorRecoveryHook,
+  createDefinitionGatesHook,
   createTodoDescriptionOverrideHook,
   createWebFetchRedirectGuardHook,
 } from "../../hooks"
@@ -38,6 +39,7 @@ export type ToolGuardHooks = {
   bashFileReadGuard: ReturnType<typeof createBashFileReadGuardHook> | null
   hashlineReadEnhancer: ReturnType<typeof createHashlineReadEnhancerHook> | null
   jsonErrorRecovery: ReturnType<typeof createJsonErrorRecoveryHook> | null
+  definitionGates: ReturnType<typeof createDefinitionGatesHook> | null
   readImageResizer: ReturnType<typeof createReadImageResizerHook> | null
   todoDescriptionOverride: ReturnType<typeof createTodoDescriptionOverrideHook> | null
   webfetchRedirectGuard: ReturnType<typeof createWebFetchRedirectGuardHook> | null
@@ -121,6 +123,10 @@ export function createToolGuardHooks(args: {
     ? safeHook("json-error-recovery", () => createJsonErrorRecoveryHook(ctx))
     : null
 
+  const definitionGates = isHookEnabled("definition-gates")
+    ? safeHook("definition-gates", () => createDefinitionGatesHook(ctx))
+    : null
+
   const readImageResizer = isHookEnabled("read-image-resizer")
     ? safeHook("read-image-resizer", () => createReadImageResizerHook(ctx))
     : null
@@ -145,6 +151,7 @@ export function createToolGuardHooks(args: {
     bashFileReadGuard,
     hashlineReadEnhancer,
     jsonErrorRecovery,
+    definitionGates,
     readImageResizer,
     todoDescriptionOverride,
     webfetchRedirectGuard,
