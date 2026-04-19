@@ -149,3 +149,13 @@ export function normalizeAgentForPromptKey(agentName: string | undefined): strin
 
   return resolveKnownAgentConfigKey(trimmed) ?? trimmed
 }
+
+/**
+ * Returns the agent name with invisible codepoints stripped, suitable for
+ * rendering to end-user surfaces (TUIs, HTML, logs). Does NOT replace
+ * getAgentRuntimeName / getAgentListDisplayName, which intentionally include
+ * U+200B prefixes for ordering per src/plugin-handlers/AGENTS.md.
+ */
+export function sanitizeAgentNameForDisplay(agentName: string): string {
+  return stripInvisibleAgentCharacters(agentName)
+}
