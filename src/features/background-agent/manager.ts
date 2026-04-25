@@ -697,7 +697,7 @@ The fallback retry session is now created and can be inspected directly.
       ...(launchVariant ? { variant: launchVariant } : {}),
       system: input.skillContent,
       tools: (() => {
-        const allowCallOmoAgent = launchModel ? launchModel.providerID !== "anthropic" : false
+        const allowCallOmoAgent = launchModel?.providerID !== "anthropic"
         const tools = {
           task: false,
           call_omo_agent: allowCallOmoAgent,
@@ -1064,7 +1064,7 @@ The fallback retry session is now created and can be inspected directly.
         ...(resumeModel ? { model: resumeModel } : {}),
         ...(resumeVariant ? { variant: resumeVariant } : {}),
         tools: (() => {
-          const allowCallOmoAgent = resumeModel ? resumeModel.providerID !== "anthropic" : false
+          const allowCallOmoAgent = resumeModel?.providerID !== "anthropic"
           const tools = {
             task: false,
             call_omo_agent: allowCallOmoAgent,
