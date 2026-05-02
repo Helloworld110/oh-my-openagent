@@ -78,22 +78,24 @@ export class TmuxSessionManager {
       ? String(parsedPort)
       : "4096"
     const fallbackUrl = `http://localhost:${defaultPort}`
-    const rawServerUrl = ctx.serverUrl?.toString()
-    try {
-      if (rawServerUrl) {
-        const parsed = new URL(rawServerUrl)
-        const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80')
-        this.serverUrl = port === '0' ? fallbackUrl : rawServerUrl
-      } else {
-        this.serverUrl = fallbackUrl
-      }
-    } catch (error) {
-      log("[tmux-session-manager] failed to parse server URL, using fallback", {
-        serverUrl: rawServerUrl,
-        error: String(error),
-      })
-      this.serverUrl = fallbackUrl
-    }
+      try {
+        const rawServerUrl = tmuxConfig.server_url_override || ctx.serverUrl?.toString()
+        try {
+          if (rawServerUrl) {uest? I'm adding react query to my project and wondering if I have to have server/client-specific query functions or if I can get away with sharing a single server query function between the two use cases?
+
+            const parsed = new URL(rawServerUrl)
+            const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80')
+            this.serverUrl = port === '0' ? fallbackUrl : rawServerUrl
+          } else {
+            this.serverUrl = fallbackUrl
+          }
+        } catch (error) {
+          log("[tmux-session-manager] failed to parse server URL, using fallback", {
+            serverUrl: rawServerUrl,
+            error: String(error),
+          })
+          this.serverUrl = fallbackUrl
+        }
     this.sourcePaneId = deps.getCurrentPaneId()
     this.pollingManager = new TmuxPollingManager(
       this.client,
