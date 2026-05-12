@@ -225,6 +225,12 @@ export function createUnstableAgentBabysitterHook(ctx: BabysitterContext, option
           log(`[${HOOK_NAME}] Reminder skipped because main session is active`, { taskId: task.id, sessionID: mainSessionID })
           continue
         }
+        if (cancelledSessions.has(mainSessionID)) {
+          log(`[${HOOK_NAME}] Skipped reminder: session was cancelled during idle settle`, {
+            sessionID: mainSessionID,
+          })
+          continue
+        }
 
         await ctx.client.session.promptAsync({
           path: { id: mainSessionID },
