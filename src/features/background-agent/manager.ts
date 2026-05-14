@@ -783,9 +783,10 @@ The fallback retry session is now created and can be inspected directly.
       ...(launchVariant ? { variant: launchVariant } : {}),
       system: input.skillContent,
       tools: (() => {
+        const allowCallOmoAgent = launchModel?.providerID !== "anthropic"
         const tools = {
           task: false,
-          call_omo_agent: true,
+          call_omo_agent: allowCallOmoAgent,
           question: false,
           ...getAgentToolRestrictions(input.agent, {
             includeTeamToolDenylist: input.teamRunId === undefined,
@@ -1168,9 +1169,10 @@ The fallback retry session is now created and can be inspected directly.
         ...(resumeModel ? { model: resumeModel } : {}),
         ...(resumeVariant ? { variant: resumeVariant } : {}),
         tools: (() => {
+          const allowCallOmoAgent = resumeModel?.providerID !== "anthropic"
           const tools = {
             task: false,
-            call_omo_agent: true,
+            call_omo_agent: allowCallOmoAgent,
             question: false,
             ...getAgentToolRestrictions(existingTask.agent, {
               includeTeamToolDenylist: existingTask.teamRunId === undefined,
