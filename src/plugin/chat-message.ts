@@ -3,12 +3,9 @@ import type { CreatedHooks } from "../create-hooks"
 
 import { getMainSessionID, setSessionAgent, subagentSessions } from "../features/claude-code-session-state"
 import { parseRalphLoopArguments } from "../hooks/ralph-loop/command-arguments"
-import {
-  isModelCacheAvailable,
-  isRealUserTextPart,
-  isSyntheticOrInternalOnlyTextParts,
-  log,
-} from "../shared"
+import { isModelCacheAvailable } from "../shared/model-availability"
+import { isRealUserTextPart, isSyntheticOrInternalOnlyTextParts } from "../shared/internal-initiator-marker"
+import { log } from "../shared/logger"
 import { getAgentConfigKey } from "../shared/agent-display-names"
 import { getSessionModel, setSessionModel } from "../shared/session-model-state"
 import { NATIVE_LOOP_TRIGGERED_FLAG } from "./command-execute-before"

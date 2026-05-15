@@ -1,24 +1,21 @@
 import type { PluginInput } from "@opencode-ai/plugin"
 import type { KeywordDetectorConfig } from "../../config/schema/keyword-detector"
+import type { DetectedKeyword } from "./detector"
+import { detectKeywordsWithType, extractPromptText, looksLikeSlashCommand } from "./detector"
+import { isPlannerAgent, isNonOmoAgent } from "./constants"
+import { log } from "../../shared/logger"
+import {
+  isSystemDirective,
+  removeSystemReminders,
+} from "../../shared/system-directive"
 import {
   getMainSessionID,
   getSessionAgent,
   subagentSessions,
 } from "../../features/claude-code-session-state"
 import type { ContextCollector } from "../../features/context-injector"
-import {
-  isRealUserTextPart,
-  isSyntheticOrInternalOnlyTextParts,
-  log,
-} from "../../shared"
-import {
-  isSystemDirective,
-  removeSystemReminders,
-} from "../../shared/system-directive"
+import { isRealUserTextPart, isSyntheticOrInternalOnlyTextParts } from "../../shared/internal-initiator-marker"
 import type { RalphLoopHook } from "../ralph-loop"
-import { isNonOmoAgent, isPlannerAgent } from "./constants"
-import type { DetectedKeyword } from "./detector"
-import { detectKeywordsWithType, extractPromptText, looksLikeSlashCommand } from "./detector"
 
 function suppressComboStandalones(detected: DetectedKeyword[]): DetectedKeyword[] {
   const hasCombo = detected.some((k) => k.type === "hyperplan-ultrawork")

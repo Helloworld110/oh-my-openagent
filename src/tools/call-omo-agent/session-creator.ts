@@ -2,7 +2,7 @@ import type { CallOmoAgentArgs } from "./types"
 import type { PluginInput } from "@opencode-ai/plugin"
 import type { DelegatedModelConfig } from "../../shared/model-resolution-types"
 import { subagentSessions, syncSubagentSessions } from "../../features/claude-code-session-state"
-import { log } from "../../shared"
+import { log } from "../../shared/logger"
 
 export async function createOrGetSession(
   args: CallOmoAgentArgs,

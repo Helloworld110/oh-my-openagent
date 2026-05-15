@@ -1,6 +1,7 @@
 import type { PluginInput } from "@opencode-ai/plugin"
 
-import { isSyntheticOrInternalUserMessage, normalizeSDKResponse } from "../../shared"
+import { normalizeSDKResponse } from "../../shared/normalize-sdk-response"
+import { isSyntheticOrInternalUserMessage } from "../../shared/internal-initiator-marker"
 import { isCompactionMessage } from "../../shared/compaction-marker"
 
 import type { MessageInfo, MessageWithInfo, ResolveLatestMessageInfoResult } from "./types"

@@ -1,5 +1,6 @@
 import type { Message, Part } from "@opencode-ai/sdk"
-import { isRealUserMessage, isRealUserTextPart, log } from "../../shared"
+import { log } from "../../shared/logger"
+import { isRealUserMessage, isRealUserTextPart } from "../../shared/internal-initiator-marker"
 import { getMainSessionID } from "../claude-code-session-state"
 import type { ContextCollector } from "./collector"
 
