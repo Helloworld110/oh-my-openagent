@@ -13,6 +13,7 @@ import { _resetForTesting, setMainSession, subagentSessions, registerAgentName, 
 import { getAgentListDisplayName } from "../shared/agent-display-names"
 import { getOmoOpenCodeCacheDir, getOpenCodeCacheDir } from "../shared/data-path"
 import { clearSessionModel, getSessionModel, setSessionModel } from "../shared/session-model-state"
+import { _resetAllForTests as resetAgentHandoffState } from "../features/agent-handoff/state"
 import { unsafeTestValue } from "../../test-support/unsafe-test-value"
 
 type ChatMessagePart = { type: string; text?: string; [key: string]: unknown }
@@ -81,6 +82,7 @@ afterEach(() => {
   clearSessionModel("test-session")
   clearSessionModel("main-session")
   clearSessionModel("subagent-session")
+  resetAgentHandoffState()
 })
 
 describe("createChatMessageHandler - cache warning behavior", () => {
@@ -535,11 +537,17 @@ describe("createChatMessageHandler - plain ultrawork keyword routing", () => {
   })
 })
 
-function createMockInput(agent?: string, model?: { providerID: string; modelID: string }) {
+let mockInputCounter = 0
+function createMockInput(
+  agent?: string,
+  model?: { providerID: string; modelID: string },
+  messageID?: string,
+) {
   return {
     sessionID: "test-session",
     agent,
     model,
+    messageID: messageID ?? `msg_test_${++mockInputCounter}`,
   }
 }
 
@@ -781,5 +789,159 @@ describe("createChatMessageHandler - TUI variant passthrough", () => {
 
     //#then
     expect(getSessionAgent("test-session")).toBe("Hephaestus - Deep Agent")
+  })
+})
+
+describe("createChatMessageHandler - agent handoff marker", () => {
+  beforeEach(() => {
+    resetAgentHandoffState()
+  })
+
+  test("#given the first turn of a session #when handler runs #then no handoff marker is injected", async () => {
+    //#given
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    const input = createMockInput("sisyphus")
+    const output = createMockOutput()
+
+    //#when
+    await handler(input, output)
+
+    //#then
+    expect(output.parts.some((p) => p.type === "text" && (p.text ?? "").includes("identity-handoff"))).toBe(false)
+  })
+
+  test("#given the same agent on two consecutive turns #when handler runs #then no marker is injected", async () => {
+    //#given
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    const firstInput = createMockInput("sisyphus")
+    const firstOutput = createMockOutput()
+    await handler(firstInput, firstOutput)
+
+    const secondInput = createMockInput("sisyphus")
+    const secondOutput = createMockOutput()
+
+    //#when
+    await handler(secondInput, secondOutput)
+
+    //#then
+    expect(secondOutput.parts.some((p) => p.type === "text" && (p.text ?? "").includes("identity-handoff"))).toBe(false)
+  })
+
+  test("#given the agent changes between turns #when handler runs #then a handoff marker is prepended ahead of the existing user-message parts", async () => {
+    //#given - seed an existing user-message part so we can prove the marker is
+    // prepended (parts[0]) rather than appended; an append regression would
+    // leave the original user part at parts[0] and add the marker at parts[1].
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    await handler(createMockInput("sisyphus"), createMockOutput())
+
+    const input = createMockInput("hephaestus")
+    const output: ChatMessageHandlerOutput = {
+      message: {},
+      parts: [{ type: "text", text: "hi, this is my message" }],
+    }
+
+    //#when
+    await handler(input, output)
+
+    //#then - marker landed at index 0, user message slid to index 1
+    expect(output.parts).toHaveLength(2)
+    expect(output.parts[0].type).toBe("text")
+    expect(output.parts[0].text).toContain('<identity-handoff prior="sisyphus" current="hephaestus">')
+    expect(output.parts[0].text).toContain("You are now hephaestus")
+    expect(output.parts[0].text).toContain("authored by sisyphus")
+    expect(output.parts[1].text).toBe("hi, this is my message")
+  })
+
+  test("#given display variants of the same agent #when handler runs across turns #then no marker is injected", async () => {
+    //#given
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    await handler(createMockInput("hephaestus"), createMockOutput())
+
+    const input = createMockInput("Hephaestus - Deep Agent")
+    const output = createMockOutput()
+
+    //#when
+    await handler(input, output)
+
+    //#then - display variant resolves to same config key, so no transition
+    expect(output.parts.some((p) => p.type === "text" && (p.text ?? "").includes("identity-handoff"))).toBe(false)
+  })
+
+  test("#given two consecutive agent changes #when handler runs #then each transition emits its own marker", async () => {
+    //#given
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    await handler(createMockInput("sisyphus"), createMockOutput())
+    const transition1 = createMockOutput()
+    await handler(createMockInput("hephaestus"), transition1)
+    const transition2 = createMockOutput()
+
+    //#when
+    await handler(createMockInput("atlas"), transition2)
+
+    //#then
+    expect(transition1.parts[0].text).toContain('prior="sisyphus" current="hephaestus"')
+    expect(transition2.parts[0].text).toContain('prior="hephaestus" current="atlas"')
+  })
+
+  test("#given the injected marker part #when handler runs #then it carries id, sessionID, and messageID for the opencode schema", async () => {
+    //#given
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    await handler(createMockInput("sisyphus"), createMockOutput())
+    const transitionInput = createMockInput("hephaestus")
+    const output = createMockOutput()
+
+    //#when
+    await handler(transitionInput, output)
+
+    //#then
+    const marker = output.parts[0]
+    expect(marker.id).toMatch(/^prt_/)
+    expect((marker as { sessionID?: string }).sessionID).toBe("test-session")
+    expect((marker as { messageID?: string }).messageID).toBe(transitionInput.messageID)
+    expect(marker.type).toBe("text")
+  })
+
+  test("#given the dual-fire pattern (two chat.message calls with the same messageID) #when handler runs #then only the first call injects a marker", async () => {
+    //#given - simulate opencode firing chat.message twice for a single user turn:
+    // call 1 has the user-selected agent (e.g. hephaestus), call 2 has a session-default agent (sisyphus)
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    await handler(createMockInput("sisyphus"), createMockOutput())
+
+    const sharedMessageID = "msg_dual_fire"
+    const realCall = createMockInput("hephaestus", undefined, sharedMessageID)
+    const staleCall = createMockInput("sisyphus", undefined, sharedMessageID)
+    const realOutput = createMockOutput()
+    const staleOutput = createMockOutput()
+
+    //#when
+    await handler(realCall, realOutput)
+    await handler(staleCall, staleOutput)
+
+    //#then - real call emits one marker; the stale duplicate emits none
+    expect(realOutput.parts.length).toBe(1)
+    expect(realOutput.parts[0].text).toContain('prior="sisyphus" current="hephaestus"')
+    expect(staleOutput.parts.length).toBe(0)
+  })
+
+  test("#given messageID is missing on input #when handler runs across an agent transition #then injection is skipped silently", async () => {
+    //#given
+    const args = createMockHandlerArgs()
+    const handler = createChatMessageHandler(args)
+    await handler(createMockInput("sisyphus"), createMockOutput())
+    const input = { sessionID: "test-session", agent: "hephaestus" }
+    const output = createMockOutput()
+
+    //#when
+    await handler(input, output)
+
+    //#then - transition recorded, but no part injected (avoids invalid-part 500)
+    expect(output.parts.some((p) => p.type === "text" && (p.text ?? "").includes("identity-handoff"))).toBe(false)
   })
 })
