@@ -74,6 +74,11 @@ const RETRYABLE_MESSAGE_PATTERNS = [
   "529",
   "selected provider is forbidden",
   "provider is forbidden",
+  // OpenAI streaming server_error events surface either as a literal "server_error"
+  // type or as the prose error sentence below. Without these patterns subagent
+  // streams stall instead of being retried (issue #3799).
+  "server_error",
+  "an error occurred while processing",
 ]
 
 /**
