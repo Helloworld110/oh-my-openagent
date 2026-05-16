@@ -1,72 +1,32 @@
 import type { AgentConfig } from "@opencode-ai/sdk";
 
-/**
- * Agent mode determines UI model selection behavior:
- * - "primary": Respects user's UI-selected model (sisyphus, atlas)
- * - "subagent": Uses own fallback chain, ignores UI selection (oracle, explore, etc.)
- * - "all": Available in both contexts (OpenCode compatibility)
- */
 export type AgentMode = "primary" | "subagent" | "all";
 
-/**
- * Agent factory function with static mode property.
- * Mode is exposed as static property for pre-instantiation access.
- */
 export type AgentFactory = ((model: string) => AgentConfig) & {
   mode: AgentMode;
 };
 
-/**
- * Agent category for grouping in Sisyphus prompt sections
- */
 export type AgentCategory =
   | "exploration"
   | "specialist"
   | "advisor"
   | "utility";
 
-/**
- * Cost classification for Tool Selection table
- */
 export type AgentCost = "FREE" | "CHEAP" | "EXPENSIVE";
 
-/**
- * Delegation trigger for Sisyphus prompt's Delegation Table
- */
 export interface DelegationTrigger {
-  /** Domain of work (e.g., "Frontend UI/UX") */
   domain: string;
-  /** When to delegate (e.g., "Visual changes only...") */
   trigger: string;
 }
 
-/**
- * Metadata for generating Sisyphus prompt sections dynamically
- * This allows adding/removing agents without manually updating the Sisyphus prompt
- */
 export interface AgentPromptMetadata {
-  /** Category for grouping in prompt sections */
   category: AgentCategory;
-
-  /** Cost classification for Tool Selection table */
   cost: AgentCost;
-
-  /** Domain triggers for Delegation Table */
   triggers: DelegationTrigger[];
-
-  /** When to use this agent (for detailed sections) */
   useWhen?: string[];
-
-  /** When NOT to use this agent */
   avoidWhen?: string[];
-
-  /** Optional dedicated prompt section (markdown) - for agents like Oracle that have special sections */
   dedicatedSection?: string;
-
-  /** Nickname/alias used in prompt (e.g., "Oracle" instead of "oracle") */
   promptAlias?: string;
-
-  /** Key triggers that should appear in Phase 0 (e.g., "External library mentioned → fire librarian") */
   keyTrigger?: string;
 }
 
@@ -133,6 +93,42 @@ export function isMiniMaxModel(model: string): boolean {
 export function isGlmModel(model: string): boolean {
   const modelName = extractModelName(model).toLowerCase();
   return modelName.includes("glm");
+}
+
+/** Matches GLM VLM variants (e.g., glm-4.6v, glm-5v, glm-5v-turbo). */
+const GLM_VISION_MODEL_RE = /glm[\d.-]+v/
+export function isGlmVisionModel(model: string): boolean {
+  const modelName = extractModelName(model).toLowerCase();
+  return modelName.includes("glm") && GLM_VISION_MODEL_RE.test(modelName);
+}
+
+/** Matches GLM-5+ text-only models that support extended thinking.
+ *  Excludes VLM variants (glm-5v-turbo, glm-4.6v) which may not support thinking.
+ */
+export function isGlmThinkingModel(model: string): boolean {
+  const modelName = extractModelName(model).toLowerCase();
+  return isGlmModel(model) && !isGlmVisionModel(model) && /^glm[-]?5/.test(modelName);
+}
+
+const GLM_SISYPHUS_HARNESS_MODELS: ReadonlySet<string> = new Set([
+	"glm-5",
+	"glm-5.1",
+	"glm-5-1",
+	"glm-5.1:thinking",
+	"glm-5-1:thinking",
+	"glm5.1",
+	"glm5-1",
+	"glm5.1:thinking",
+	"glm5-1:thinking",
+	"glm-5-turbo",
+	"glm5-turbo",
+	"glm-5v-turbo",
+	"glm5v-turbo",
+])
+
+export function isGlmSisyphusHarnessModel(model: string): boolean {
+	const modelName = extractModelName(model).toLowerCase();
+	return GLM_SISYPHUS_HARNESS_MODELS.has(modelName);
 }
 
 export function isGeminiModel(model: string): boolean {

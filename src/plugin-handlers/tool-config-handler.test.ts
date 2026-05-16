@@ -217,6 +217,53 @@ describe("applyToolConfig", () => {
     })
   })
 
+  describe("#given Sisyphus uses task delegation instead of call_omo_agent", () => {
+    it("#then should deny call_omo_agent for Sisyphus", () => {
+      const params = createParams({ agents: ["sisyphus"] })
+
+      applyToolConfig(params)
+
+      const agent = params.agentResult.sisyphus as {
+        permission: Record<string, unknown>
+      }
+      expect(agent.permission.call_omo_agent).toBe("deny")
+      expect(agent.permission.task).toBe("allow")
+    })
+
+    it("#then should keep call_omo_agent denied for Atlas", () => {
+      const params = createParams({ agents: ["atlas"] })
+
+      applyToolConfig(params)
+
+      const agent = params.agentResult.atlas as {
+        permission: Record<string, unknown>
+      }
+      expect(agent.permission.call_omo_agent).toBe("deny")
+    })
+
+    it("#then should keep call_omo_agent denied for Prometheus", () => {
+      const params = createParams({ agents: ["prometheus"] })
+
+      applyToolConfig(params)
+
+      const agent = params.agentResult.prometheus as {
+        permission: Record<string, unknown>
+      }
+      expect(agent.permission.call_omo_agent).toBe("deny")
+    })
+
+    it("#then should keep call_omo_agent denied for Hephaestus", () => {
+      const params = createParams({ agents: ["hephaestus"] })
+
+      applyToolConfig(params)
+
+      const agent = params.agentResult.hephaestus as {
+        permission: Record<string, unknown>
+      }
+      expect(agent.permission.call_omo_agent).toBe("deny")
+    })
+  })
+
   describe("#given task_system is undefined", () => {
     describe("#when applying tool config", () => {
       it("#then should not disable todo tools globally by default", () => {

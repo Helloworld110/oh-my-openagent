@@ -3,17 +3,18 @@
  *
  * Orchestrates work via task() to complete ALL tasks in a todo list until fully done.
  *
- * Prompt routing (`getAtlasPromptSource`, evaluated in this order):
- * 1. GPT family            → gpt.ts        (calibrated for GPT-5.5)
- * 2. Gemini family         → gemini.ts
- * 3. Kimi K2.x family      → kimi.ts       (Claude-family base + K2.6 thinking-mode calibration)
- * 4. Claude Opus 4.7       → opus-4-7.ts   (literal-following + explicit fan-out push)
- * 5. Default (Claude 4.6 family: opus-4-6, sonnet-4-6, haiku-4-5, etc.) → default.ts
+ * Routing:
+ * 1. GLM models → glm.ts (default + vision hard block)
+ * 2. GPT models (openai/*, github-copilot/gpt-*) → gpt.ts (GPT-5.5 optimized)
+ * 3. Gemini models (google/*, google-vertex/*) → gemini.ts (Gemini-optimized)
+ * 4. Kimi K2.x family → kimi.ts (Claude-family base + K2.6 thinking-mode calibration)
+ * 5. Claude Opus 4.7 → opus-4-7.ts (literal-following + explicit fan-out push)
+ * 6. Default (Claude 4.6 family: opus-4-6, sonnet-4-6, haiku-4-5, etc.) → default.ts
  */
 
 import type { AgentConfig } from "@opencode-ai/sdk"
 import type { AgentMode, AgentPromptMetadata } from "../types"
-import { isClaudeOpus47Model, isGeminiModel, isGptModel, isKimiK2Model } from "../types"
+import { isClaudeOpus47Model, isGeminiModel, isGlmThinkingModel, isGptModel, isKimiK2Model } from "../types"
 import type { AvailableAgent, AvailableSkill, AvailableCategory } from "../dynamic-agent-prompt-builder"
 import { buildAgentIdentitySection, buildCategorySkillsDelegationGuide } from "../dynamic-agent-prompt-builder"
 import type { CategoryConfig } from "../../config/schema"
@@ -22,8 +23,10 @@ import { mergeCategories } from "../../shared/merge-categories"
 import { getDefaultAtlasPrompt } from "./default"
 import { getGptAtlasPrompt } from "./gpt"
 import { getGeminiAtlasPrompt } from "./gemini"
+import { getGlmAtlasPrompt } from "./glm"
 import { getKimiAtlasPrompt } from "./kimi"
 import { getOpus47AtlasPrompt } from "./opus-4-7"
+import { getGlmVisionToolDeny } from "../frontier-tool-schema-guard"
 import {
   getCategoryDescription,
   buildAgentSelectionSection,
@@ -34,9 +37,12 @@ import {
 
 const MODE: AgentMode = "primary"
 
-export type AtlasPromptSource = "default" | "gpt" | "gemini" | "kimi" | "opus-4-7"
+export type AtlasPromptSource = "default" | "gpt" | "gemini" | "glm" | "kimi" | "opus-4-7"
 
 export function getAtlasPromptSource(model?: string): AtlasPromptSource {
+  if (model && isGlmThinkingModel(model)) {
+    return "glm"
+  }
   if (model && isGptModel(model)) {
     return "gpt"
   }
@@ -63,6 +69,8 @@ export function getAtlasPrompt(model?: string): string {
   const source = getAtlasPromptSource(model)
 
   switch (source) {
+    case "glm":
+      return getGlmAtlasPrompt()
     case "gpt":
       return getGptAtlasPrompt()
     case "gemini":
@@ -118,6 +126,10 @@ export function createAtlasAgent(ctx: OrchestratorContext): AgentConfig {
     temperature: 0.1,
     prompt: buildDynamicOrchestratorPrompt(ctx),
     color: "#10B981",
+  }
+
+  if (ctx.model && isGlmThinkingModel(ctx.model)) {
+    return { ...baseConfig, permission: { ...getGlmVisionToolDeny(ctx.model) } } as AgentConfig
   }
 
   return baseConfig as AgentConfig

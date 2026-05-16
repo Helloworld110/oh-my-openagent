@@ -1,6 +1,7 @@
 import type { AgentConfig } from "@opencode-ai/sdk";
 import type { AgentMode, AgentPromptMetadata } from "./types";
-import { isGpt5_2Model, isGptModel } from "./types";
+import { isGpt5_2Model, isGlmThinkingModel, isGptModel } from "./types";
+import { getGlmVisionToolDeny } from "./frontier-tool-schema-guard";
 import { createAgentToolRestrictions } from "../shared/permission-compat";
 
 const MODE: AgentMode = "subagent";
@@ -408,6 +409,10 @@ export function createMomusAgent(model: string): AgentConfig {
       reasoningEffort: "medium",
       textVerbosity: "high",
     } as AgentConfig;
+  }
+
+  if (isGlmThinkingModel(model)) {
+    return { ...base, thinking: { type: "enabled" }, prompt: base.prompt, permission: { ...base.permission, ...getGlmVisionToolDeny(model) } } as AgentConfig;
   }
 
   return {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   createSisyphusJuniorAgentWithOverrides,
   SISYPHUS_JUNIOR_DEFAULTS,
+  buildGlmSisyphusJuniorPrompt,
   getSisyphusJuniorPromptSource,
   buildSisyphusJuniorPrompt,
 } from "./index"
@@ -112,7 +113,6 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       // when
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
-      // then - defaults should be used, not the overrides
       expect(result.model).toBe(SISYPHUS_JUNIOR_DEFAULTS.model)
       expect(result.temperature).toBe(SISYPHUS_JUNIOR_DEFAULTS.temperature)
     })
@@ -168,7 +168,7 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       expect(result.thinking).toEqual({ type: "enabled", budgetTokens: 32000 })
     })
 
-    test("#given GLM reasoning model #when agent is created #then skips injected thinking", () => {
+    test("#given GLM reasoning model #when agent is created #then uses GLM-native thinking", () => {
       // given
       const override = { model: "z-ai/glm-5" }
 
@@ -177,7 +177,20 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
 
       // then
       expect(result.reasoningEffort).toBeUndefined()
-      expect(result.thinking).toBeUndefined()
+      expect(result.thinking).toEqual({ type: "enabled" })
+    })
+  })
+
+  describe("barrel exports", () => {
+    test("exposes buildGlmSisyphusJuniorPrompt", () => {
+      // given
+      const model = "glm-5"
+
+      // when
+      const prompt = buildGlmSisyphusJuniorPrompt(model, false)
+
+      // then
+      expect(prompt).toContain("GLM-5.1 Execution Mode")
     })
   })
 
@@ -200,13 +213,11 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       const permission = result.permission as Record<string, string> | undefined
       if (tools) {
         expect(tools.task).toBe(false)
-        // call_omo_agent is NOW ALLOWED for subagents to spawn explore/librarian
         expect(tools.call_omo_agent).toBe(true)
         expect(tools.read).toBe(true)
       }
       if (permission) {
         expect(permission.task).toBe("deny")
-        // call_omo_agent is NOW ALLOWED for subagents to spawn explore/librarian
         expect(permission.call_omo_agent).toBe("allow")
       }
     })
@@ -224,7 +235,6 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       // when
       const result = createSisyphusJuniorAgentWithOverrides(override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0])
 
-      // then - task blocked, but call_omo_agent allowed for explore/librarian spawning
       const tools = result.tools as Record<string, boolean> | undefined
       const permission = result.permission as Record<string, string> | undefined
       if (tools) {
@@ -464,6 +474,116 @@ describe("getSisyphusJuniorPromptSource", () => {
     expect(source).toBe("gpt-5-4")
   })
 
+  test("returns 'glm' for z-ai/glm-5", () => {
+    // given
+    const model = "z-ai/glm-5"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("glm")
+  })
+
+  test("returns 'glm' for z-ai/glm-5.1", () => {
+    // given
+    const model = "z-ai/glm-5.1"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("glm")
+  })
+
+  test("returns 'glm' for zai-org/glm-5.1:thinking", () => {
+    // given
+    const model = "zai-org/glm-5.1:thinking"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("glm")
+  })
+
+  test("returns 'glm' for opencode-go/glm-5-turbo", () => {
+    // given
+    const model = "opencode-go/glm-5-turbo"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("glm")
+  })
+
+  test("returns 'glm' for opencode-go/glm5-turbo", () => {
+    // given
+    const model = "opencode-go/glm5-turbo"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("glm")
+  })
+
+  test("returns 'glm' for z-ai/glm-5v-turbo", () => {
+    // given
+    const model = "z-ai/glm-5v-turbo"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("glm")
+  })
+
+  test("returns 'glm' for z-ai/glm5v-turbo", () => {
+    // given
+    const model = "z-ai/glm5v-turbo"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("glm")
+  })
+
+  test("returns 'default' for z-ai/glm-4.6v", () => {
+    // given
+    const model = "z-ai/glm-4.6v"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("default")
+  })
+
+  test("returns 'default' for z-ai/glm-5.1-preview", () => {
+    // given
+    const model = "z-ai/glm-5.1-preview"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("default")
+  })
+
+  test("returns 'default' for big-pickle/glm", () => {
+    // given
+    const model = "big-pickle/glm"
+
+    // when
+    const source = getSisyphusJuniorPromptSource(model)
+
+    // then
+    expect(source).toBe("default")
+  })
+
   test("returns 'gpt-5-4' for GitHub Copilot GPT 5.4", () => {
     // given
     const model = "github-copilot/gpt-5.4"
@@ -555,6 +675,18 @@ describe("buildSisyphusJuniorPrompt", () => {
     expect(prompt).toContain("Scope Discipline")
     expect(prompt).toContain("<tool_usage_rules>")
     expect(prompt).toContain("Do not use `apply_patch`")
+  })
+
+  test("GLM harness model uses GLM prompt", () => {
+    // given
+    const model = "z-ai/glm-5"
+
+    // when
+    const prompt = buildSisyphusJuniorPrompt(model, false)
+
+    // then
+    expect(prompt).toContain("GLM-5.1 Execution Mode")
+    expect(prompt).toContain("zai-mcp-server")
   })
 
   test("GPT 5.3 Codex model uses GPT-5.3-codex prompt", () => {

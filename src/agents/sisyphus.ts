@@ -7,6 +7,7 @@ import {
   isGptNativeSisyphusModel,
   isClaudeOpus47Model,
   isKimiK2Model,
+  isGlmSisyphusHarnessModel,
 } from "./types";
 import {
   buildGeminiToolMandate,
@@ -17,12 +18,13 @@ import {
   buildGeminiToolCallExamples,
 } from "./sisyphus/gemini";
 import { buildClaudeOpus47SisyphusPrompt } from "./sisyphus/claude-opus-4-7";
+import { buildGlmSisyphusPrompt } from "./sisyphus/glm";
 import { buildGpt54SisyphusPrompt } from "./sisyphus/gpt-5-4";
 import { buildGpt55SisyphusPrompt } from "./sisyphus/gpt-5-5";
 import { buildKimiK26SisyphusPrompt } from "./sisyphus/kimi-k2-6";
 import { buildTaskManagementSection } from "./sisyphus/default";
 import { getGptApplyPatchPermission } from "./gpt-apply-patch-guard";
-import { getFrontierToolSchemaPermission } from "./frontier-tool-schema-guard";
+import { getFrontierToolSchemaPermission, getGlmVisionToolDeny } from "./frontier-tool-schema-guard";
 
 const MODE: AgentMode = "primary";
 export const SISYPHUS_PROMPT_METADATA: AgentPromptMetadata = {
@@ -54,7 +56,7 @@ import {
   categorizeTools,
 } from "./dynamic-agent-prompt-builder";
 
-function buildDynamicSisyphusPrompt(
+export function buildDynamicSisyphusPrompt(
   model: string,
   availableAgents: AvailableAgent[],
   availableTools: AvailableTool[] = [],
@@ -633,6 +635,17 @@ export function createSisyphusAgent(
     );
   }
 
+  if (isGlmSisyphusHarnessModel(model)) {
+    prompt = buildGlmSisyphusPrompt(
+      model,
+      agents,
+      tools,
+      skills,
+      categories,
+      useTaskSystem,
+    );
+  }
+
   const permission = {
     question: "allow",
     call_omo_agent: "deny",
@@ -652,6 +665,15 @@ export function createSisyphusAgent(
 
   if (isGptModel(model)) {
     return { ...base, reasoningEffort: "medium" };
+  }
+
+  if (isGlmSisyphusHarnessModel(model)) {
+    return {
+      ...base,
+      maxTokens: 128000,
+      thinking: { type: "enabled" },
+      permission: { ...permission, ...getGlmVisionToolDeny(model) },
+    };
   }
 
   return { ...base, thinking: { type: "enabled", budgetTokens: 32000 } };
