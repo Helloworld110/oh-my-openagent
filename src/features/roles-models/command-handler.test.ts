@@ -93,7 +93,7 @@ describe("handleRolesModelsCommand", () => {
       })
     })
 
-    test("with --persist warns that persist is deferred", () => {
+    test("with --persist returns the tracked-issue error and does not set override", () => {
       const output = freshOutput()
       handleRolesModelsCommand(
         { command: "pick", sessionID: "s1", arguments: "sisyphus x/y --persist" },
@@ -101,7 +101,9 @@ describe("handleRolesModelsCommand", () => {
         config,
       )
 
-      expect(output.parts[0].text).toContain("session-only for now")
+      expect(output.parts[0].text).toContain("--persist is not yet supported")
+      expect(output.parts[0].text).toContain("#4011")
+      expect(getOverride("s1", "sisyphus")).toBeUndefined()
     })
 
     test("with missing args returns a usage message and does not set override", () => {

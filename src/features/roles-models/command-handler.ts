@@ -45,19 +45,25 @@ function parsePickArguments(args: string): {
   role?: string
   model?: string
   variant?: string
-  persist: boolean
   error?: string
 } {
   const tokens = args.trim().split(/\s+/).filter(Boolean)
   let role: string | undefined
   let model: string | undefined
   let variant: string | undefined
-  let persist = false
 
   for (const token of tokens) {
     if (token === "--persist") {
-      persist = true
-      continue
+      // --persist is reserved for a follow-up that writes overrides back to
+      // oh-my-openagent.jsonc while preserving comments/formatting; tracked
+      // in #4011. Reject it explicitly rather than accept-and-ignore — the
+      // misleading contract was the maintainer's blocker on PR #4002.
+      return {
+        role,
+        model,
+        variant,
+        error: "--persist is not yet supported; tracked in #4011. /pick currently applies a session-only override.",
+      }
     }
     if (token.startsWith("--variant=")) {
       variant = token.slice("--variant=".length)
@@ -78,12 +84,11 @@ function parsePickArguments(args: string): {
       role,
       model,
       variant,
-      persist,
-      error: "Usage: /pick <role> <model> [--variant=X] [--persist]",
+      error: "Usage: /pick <role> <model> [--variant=X]",
     }
   }
 
-  return { role, model, variant, persist }
+  return { role, model, variant }
 }
 
 function handleShowModels(
@@ -124,13 +129,9 @@ function handlePick(
   const entry: ChainEntry = parsed.variant ? { model, variant: parsed.variant } : { model }
   setOverride(input.sessionID, role, entry)
 
-  const persistNote = parsed.persist
-    ? "\n(--persist will be supported in a follow-up; override is session-only for now)"
-    : ""
-
   pushText(
     output,
-    `\`\`\`\n✓ /pick applied · ${role} → ${model}${parsed.variant ? ` ${parsed.variant}` : ""}${persistNote}\n\`\`\``,
+    `\`\`\`\n✓ /pick applied · ${role} → ${model}${parsed.variant ? ` ${parsed.variant}` : ""}\n\`\`\``,
   )
 }
 
