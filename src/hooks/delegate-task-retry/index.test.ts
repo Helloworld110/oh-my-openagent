@@ -10,11 +10,10 @@ describe("sisyphus-task-retry", () => {
     // given error patterns are defined
     // then should include all known task error types
     it("should contain all known error patterns", () => {
-      expect(DELEGATE_TASK_ERROR_PATTERNS.length).toBeGreaterThan(5)
+      expect(DELEGATE_TASK_ERROR_PATTERNS.length).toBeGreaterThan(4)
       
       const patternTexts = DELEGATE_TASK_ERROR_PATTERNS.map(p => p.pattern)
       expect(patternTexts).toContain("run_in_background")
-      expect(patternTexts).toContain("load_skills")
       expect(patternTexts).toContain("category OR subagent_type")
       expect(patternTexts).toContain("Unknown category")
       expect(patternTexts).toContain("Unknown agent")
@@ -32,15 +31,6 @@ describe("sisyphus-task-retry", () => {
       
       expect(result).not.toBeNull()
       expect(result?.errorType).toBe("missing_run_in_background")
-    })
-
-    it("should detect load_skills missing error", () => {
-      const output = "[ERROR] Invalid arguments: 'load_skills' parameter is REQUIRED. Use load_skills=[] if no skills are needed."
-      
-      const result = detectDelegateTaskError(output)
-      
-      expect(result).not.toBeNull()
-      expect(result?.errorType).toBe("missing_load_skills")
     })
 
     it("should detect category/subagent mutual exclusion error", () => {

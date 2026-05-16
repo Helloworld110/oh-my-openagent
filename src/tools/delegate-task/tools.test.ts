@@ -1207,7 +1207,7 @@ describe("sisyphus-task", () => {
       }
 
       // when - skills not provided (undefined)
-      // then - should throw error about missing skills
+      // then - should default to empty array
       await expect(tool.execute(
         {
           description: "Test task",
@@ -1216,7 +1216,7 @@ describe("sisyphus-task", () => {
           run_in_background: false,
         },
         toolContext
-      )).rejects.toThrow("Invalid arguments: 'load_skills' parameter is REQUIRED")
+      )).resolves.toBeDefined()
     })
 
      test("null skills throws error", async () => {
@@ -1248,7 +1248,7 @@ describe("sisyphus-task", () => {
        }
        
        // when - null passed
-       // then - should throw error about null
+       // then - should default to empty array
        await expect(tool.execute(
          {
            description: "Test task",
@@ -1258,7 +1258,7 @@ describe("sisyphus-task", () => {
            load_skills: null,
          },
          toolContext
-        )).rejects.toThrow("Invalid arguments: load_skills=null is not allowed")
+        )).resolves.toBeDefined()
     })
 
      test("empty array [] is allowed and proceeds without skill content", async () => {

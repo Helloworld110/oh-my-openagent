@@ -44,12 +44,8 @@ export async function prepareDelegateTaskArgs(args: Record<string, unknown>, ctx
     }
   }
 
-  if (loadSkills === undefined) {
-    throw new Error("Invalid arguments: 'load_skills' parameter is REQUIRED. Pass [] if no skills needed.")
-  }
-
-  if (loadSkills === null) {
-    throw new Error("Invalid arguments: load_skills=null is not allowed. Pass [] if no skills needed.")
+  if (!loadSkills) {
+    loadSkills = []
   }
 
   const normalizedLoadSkills = Array.isArray(loadSkills)
