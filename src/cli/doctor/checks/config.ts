@@ -19,7 +19,7 @@ interface ConfigValidationResult {
   errors: string[]
 }
 
-function findConfigPath(): string | null {
+export function findConfigPath(): string | null {
   const projectConfig = detectPluginConfigFile(PROJECT_CONFIG_DIR)
   if (projectConfig.format !== "none") return projectConfig.path
 
