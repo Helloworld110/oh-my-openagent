@@ -18,6 +18,7 @@ import {
   loadProjectSkills,
   loadOpencodeGlobalSkills,
   loadOpencodeProjectSkills,
+  loadConfigPathsSkills,
   skillsToCommandDefinitionRecord,
 } from "../features/opencode-skill-loader";
 import {
@@ -49,6 +50,7 @@ export async function applyCommandConfig(params: {
 
   const [
     configSourceSkills,
+    configPathsSkills,
     userCommands,
     projectCommands,
     opencodeGlobalCommands,
@@ -64,6 +66,7 @@ export async function applyCommandConfig(params: {
       config: params.pluginConfig.skills,
       configDir: params.ctx.directory,
     }),
+    loadConfigPathsSkills(params.ctx.directory),
     includeClaudeCommands ? loadUserCommands() : Promise.resolve({}),
     includeClaudeCommands ? loadProjectCommands(params.ctx.directory) : Promise.resolve({}),
     loadOpencodeGlobalCommands(),
@@ -88,6 +91,7 @@ export async function applyCommandConfig(params: {
     ...projectCommands,
     ...projectSkills,
     ...projectAgentsSkills,
+    ...configPathsSkills,
     ...opencodeProjectCommands,
     ...opencodeProjectSkills,
     ...params.pluginComponents.commands,
