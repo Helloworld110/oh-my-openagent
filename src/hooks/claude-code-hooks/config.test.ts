@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const { clearClaudeHooksConfigCache, loadClaudeHooksConfig } = await import("./config")
+const { clearClaudeHooksConfigCache, loadClaudeHooksConfig, setPluginHooksConfigs } = await import("./config")
 
 describe("loadClaudeHooksConfig", () => {
   const originalDateNow = Date.now
@@ -92,5 +92,102 @@ function getStopCommands(config: Awaited<ReturnType<typeof loadClaudeHooksConfig
     ),
   )
 }
+
+describe("setPluginHooksConfigs", () => {
+  let originalWorkingDirectory = ""
+  let tempDirectory = ""
+
+  beforeEach(() => {
+    originalWorkingDirectory = process.cwd()
+    tempDirectory = mkdtempSync(join(tmpdir(), "omo-plugin-hooks-config-"))
+    mkdirSync(join(tempDirectory, ".claude"), { recursive: true })
+    process.chdir(tempDirectory)
+    clearClaudeHooksConfigCache()
+    setPluginHooksConfigs([])
+  })
+
+  afterEach(() => {
+    clearClaudeHooksConfigCache()
+    setPluginHooksConfigs([])
+    process.chdir(originalWorkingDirectory)
+    rmSync(tempDirectory, { recursive: true, force: true })
+  })
+
+  test("#given plugin hooksConfigs with PreToolUse #when loadClaudeHooksConfig is called #then plugin hooks are included in the result", async () => {
+    //#given
+    const pluginHooksConfig = {
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: "Bash",
+            hooks: [{ type: "command", command: "echo plugin-pre-tool-use" }],
+          },
+        ],
+      },
+    }
+
+    //#when
+    setPluginHooksConfigs([pluginHooksConfig])
+    const result = await loadClaudeHooksConfig()
+
+    //#then
+    expect(result?.PreToolUse).toBeDefined()
+    const commands = (result?.PreToolUse ?? []).flatMap((m) =>
+      m.hooks.flatMap((h) =>
+        "command" in h && typeof h.command === "string" ? [h.command] : [],
+      ),
+    )
+    expect(commands).toContain("echo plugin-pre-tool-use")
+  })
+
+  test("#given plugin hooksConfigs merged with file-based hooks #when loadClaudeHooksConfig is called #then both sources appear in the result", async () => {
+    //#given
+    const customSettingsPath = join(tempDirectory, "custom-settings.json")
+    writeSettingsFile(customSettingsPath, "file-stop-command")
+    const pluginHooksConfig = {
+      hooks: {
+        Stop: [
+          {
+            matcher: "*",
+            hooks: [{ type: "command", command: "plugin-stop-command" }],
+          },
+        ],
+      },
+    }
+
+    //#when
+    setPluginHooksConfigs([pluginHooksConfig])
+    const result = await loadClaudeHooksConfig(customSettingsPath)
+
+    //#then
+    const stopCommands = getStopCommands(result)
+    expect(stopCommands).toContain("file-stop-command")
+    expect(stopCommands).toContain("plugin-stop-command")
+  })
+
+  test("#given setPluginHooksConfigs called #when called again with empty array #then plugin hooks are no longer included", async () => {
+    //#given
+    const pluginHooksConfig = {
+      hooks: {
+        Stop: [
+          {
+            matcher: "*",
+            hooks: [{ type: "command", command: "plugin-stop-command" }],
+          },
+        ],
+      },
+    }
+    setPluginHooksConfigs([pluginHooksConfig])
+    await loadClaudeHooksConfig()
+
+    //#when
+    setPluginHooksConfigs([])
+    const result = await loadClaudeHooksConfig()
+
+    //#then
+    const stopCommands = getStopCommands(result)
+    expect(stopCommands).not.toContain("plugin-stop-command")
+  })
+})
 
 export {}

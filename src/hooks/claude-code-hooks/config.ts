@@ -92,6 +92,19 @@ export function clearClaudeHooksConfigCache(): void {
   configCache.clear()
 }
 
+let pluginHooksConfigs: ClaudeHooksConfig[] = []
+
+export function setPluginHooksConfigs(configs: Array<{ hooks?: Record<string, unknown> }>): void {
+  pluginHooksConfigs = configs
+    .map((c) => {
+      if (!c.hooks || typeof c.hooks !== "object") return null
+      return normalizeHooksConfig(c.hooks as RawClaudeHooksConfig)
+    })
+    .filter((c): c is ClaudeHooksConfig => c !== null)
+  // Clear cache so the next loadClaudeHooksConfig call picks up the new plugin hooks.
+  configCache.clear()
+}
+
 function mergeHooksConfig(
   base: ClaudeHooksConfig,
   override: ClaudeHooksConfig
@@ -137,6 +150,10 @@ export async function loadClaudeHooksConfig(
         continue
       }
     }
+  }
+
+  for (const pluginConfig of pluginHooksConfigs) {
+    mergedConfig = mergeHooksConfig(mergedConfig, pluginConfig)
   }
 
   const resolvedConfig = Object.keys(mergedConfig).length > 0 ? mergedConfig : null
