@@ -153,6 +153,16 @@ export function createAutoSlashCommandHook(options?: AutoSlashCommandHookOptions
       input: CommandExecuteBeforeInput,
       output: CommandExecuteBeforeOutput
     ): Promise<void> => {
+      const alreadyInjected = output.parts.some(
+        (p) =>
+          typeof p.text === "string" &&
+          (p.text.includes(AUTO_SLASH_COMMAND_TAG_OPEN) ||
+            p.text.includes(AUTO_SLASH_COMMAND_TAG_CLOSE))
+      )
+      if (alreadyInjected) {
+        return
+      }
+
       const eventID = getCommandExecutionEventID(input)
       const commandKey = eventID
         ? `${input.sessionID}:event:${eventID}`
